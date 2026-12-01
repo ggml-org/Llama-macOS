@@ -54,6 +54,7 @@ enum UserSettings {
     static let globalInputShortcut = "globalInputShortcut"
     static let customWebUIDirectory = "customWebUIDirectory"
     static let modelAliases = "modelAliases"
+    static let pinnedModelIds = "pinnedModelIds"
   }
 
   private static let defaults = UserDefaults.standard
@@ -94,6 +95,33 @@ enum UserSettings {
     set {
       guard let id = newValue else { return }
       modelLastUsedDates[id] = Date().timeIntervalSinceReferenceDate
+    }
+  }
+
+  /// Ids of the models the user pinned, which the menu lists in a `Pinned`
+  /// section above the rest. Kept by id like `modelLastUsedDates`, so a deleted
+  /// model's entry is inert -- and comes back into effect if the same model is
+  /// downloaded again, which is what someone re-downloading a pinned model
+  /// would expect.
+  static var pinnedModelIds: Set<String> {
+    get {
+      Set(defaults.stringArray(forKey: Keys.pinnedModelIds) ?? [])
+    }
+    set {
+      // Sorted so the stored value doesn't churn with Set's iteration order.
+      defaults.set(newValue.sorted(), forKey: Keys.pinnedModelIds)
+    }
+  }
+
+  static func isPinned(_ id: String) -> Bool {
+    pinnedModelIds.contains(id)
+  }
+
+  static func setPinned(_ id: String, _ isPinned: Bool) {
+    if isPinned {
+      pinnedModelIds.insert(id)
+    } else {
+      pinnedModelIds.remove(id)
     }
   }
 
