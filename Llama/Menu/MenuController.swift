@@ -523,7 +523,16 @@ final class MenuController: NSObject, NSMenuDelegate {
   }
 
   private func quitApp() {
-    NSApplication.shared.terminate(nil)
+    // Close the menu first, then quit once its tracking loop has ended. Quit is
+    // a button in a custom view, so it fires while the menu is still tracking;
+    // terminating right there exits with the menu still open as far as the
+    // system is concerned, and an auto-hidden Dock then won't show until
+    // something else in the menu bar is clicked (#153). A `.default`-mode
+    // perform runs only after tracking (which runs in `.eventTracking`) is over.
+    statusItem.menu?.cancelTrackingWithoutAnimation()
+    RunLoop.main.perform(inModes: [.default]) {
+      NSApplication.shared.terminate(nil)
+    }
   }
 
   // MARK: - Installed Section
