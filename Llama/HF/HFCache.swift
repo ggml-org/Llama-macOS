@@ -65,6 +65,32 @@ enum HFCache {
     return components[5...].joined(separator: "/")
   }
 
+  /// Splits a snapshot path (`…/snapshots/{commit}/{relative path}`) into its
+  /// commit and the repo-relative path. Nil for a path outside a snapshot.
+  static func snapshotLocation(of path: String) -> (commit: String, relativePath: String)? {
+    guard let range = path.range(of: "/snapshots/") else { return nil }
+    let parts = path[range.upperBound...].split(separator: "/", maxSplits: 1)
+    guard parts.count == 2 else { return nil }
+    return (String(parts[0]), String(parts[1]))
+  }
+
+  /// The blob a snapshot symlink points at, by name -- the file's SHA256 for
+  /// every LFS file (GGUFs all are). Nil when `path` isn't a symlink.
+  static func blobName(ofSymlink path: String) -> String? {
+    guard let dest = try? FileManager.default.destinationOfSymbolicLink(atPath: path) else {
+      return nil
+    }
+    return URL(fileURLWithPath: dest).lastPathComponent
+  }
+
+  /// Whether `blobs/{hash}` is on disk -- the content is in the cache, so a
+  /// snapshot needing it can link it instead of downloading it.
+  static func blobExists(cacheDir: URL, repoDir: String, hash: String) -> Bool {
+    FileManager.default.fileExists(
+      atPath: cacheDir.appendingPathComponent(repoDir)
+        .appendingPathComponent("blobs").appendingPathComponent(hash).path)
+  }
+
   /// Directory that holds in-progress `.partial` files for a model.
   /// Lives under the HF cache so promoting `.partial` → `blobs/<hash>` stays on the
   /// same filesystem (moveItem is atomic).
@@ -440,7 +466,7 @@ enum HFCache {
   /// sidecars with it -- the scan would then pair the other with nothing, and
   /// it'd lose image input (or drafting) without a word.
   static func deleteModelFiles(
-    cacheDir: URL, repoDir: String, paths: ResolvedPaths, keeping inUse: [String]
+    cacheDir: URL, repoDir: String, paths: [String], keeping inUse: [String]
   ) throws {
     let fm = FileManager.default
     var blobsToDelete: Set<String> = []
@@ -450,7 +476,7 @@ enum HFCache {
     let keptBlobs = Set(inUse.compactMap(blobPath(ofSymlink:)))
 
     // Collect blob paths by following symlinks
-    for path in paths.allPaths where !keptPaths.contains(path) {
+    for path in paths where !keptPaths.contains(path) {
       // Check if it's a symlink and resolve the blob
       if let blob = blobPath(ofSymlink: path) {
         blobsToDelete.insert(blob)
@@ -474,6 +500,44 @@ enum HFCache {
     // Clean up empty directories
     let repoBase = cacheDir.appendingPathComponent(repoDir)
     cleanEmptyDirs(at: repoBase)
+  }
+
+  /// Removes a model's files from every snapshot of its repo except `commit`,
+  /// the one it now lives in. After a model update, that's the replaced
+  /// version -- which the scan could otherwise keep picking, and which holds
+  /// the disk space the update was meant to give back; after a cancelled one,
+  /// it's the links the update made in its new snapshot.
+  ///
+  /// `relativePaths` are the model's files, repo-relative. Their copies in
+  /// `commit` are kept, and so is anything in `inUse` (the other installed
+  /// models' paths), as for a delete: a sidecar another quant shares stays,
+  /// and so does a blob the kept snapshot still links.
+  static func removeOtherSnapshotCopies(
+    cacheDir: URL, repoDir: String, relativePaths: [String], commit: String,
+    keeping inUse: [String]
+  ) throws {
+    let snapshotsDir = cacheDir.appendingPathComponent(repoDir)
+      .appendingPathComponent("snapshots")
+    let fm = FileManager.default
+    guard let commits = try? fm.contentsOfDirectory(atPath: snapshotsDir.path) else { return }
+
+    let kept = relativePaths.map {
+      snapshotsDir.appendingPathComponent(commit).appendingPathComponent($0).path
+    }
+    var stale: [String] = []
+    for other in commits where other != commit {
+      for relativePath in relativePaths {
+        let path = snapshotsDir.appendingPathComponent(other).appendingPathComponent(relativePath)
+          .path
+        // `fileExists` follows the link, so a dangling one is caught by the second check.
+        if fm.fileExists(atPath: path) || blobName(ofSymlink: path) != nil {
+          stale.append(path)
+        }
+      }
+    }
+    guard !stale.isEmpty else { return }
+    try deleteModelFiles(
+      cacheDir: cacheDir, repoDir: repoDir, paths: stale, keeping: inUse + kept)
   }
 
   /// The absolute path of the blob a snapshot symlink points at, nil when
@@ -538,13 +602,26 @@ enum HFCache {
         continue
       }
 
-      // Track which model IDs we've already found in this repo
-      // (same model may appear in multiple snapshots)
-      var seenIds: Set<String> = []
+      // The same model can be in more than one snapshot -- in the middle of
+      // an update, it's in the old one and, file by file, the new one. Keep
+      // the copy with the most files: a half-updated snapshot (say, the
+      // weights without their mmproj yet) then can't win over the complete
+      // one, which a first-listed rule left to the order the directory lists
+      // in. A shard group only counts once complete (below), so it can't
+      // either. Complete in both is the moment the update finishes, before the
+      // old copy is removed -- either is right then.
+      var found: [String: (entry: Model, paths: ResolvedPaths)] = [:]
+      func keep(_ result: (entry: Model, paths: ResolvedPaths)) {
+        if let existing = found[result.entry.id],
+          existing.paths.allPaths.count >= result.paths.allPaths.count
+        {
+          return
+        }
+        found[result.entry.id] = result
+      }
 
       // Check all snapshot commits, not just the first — a repo may have
-      // multiple commits with different files. `seenIds` keeps duplicates out
-      // of the result list.
+      // multiple commits with different files.
       for commit in commits {
         let snapshotDir = snapshotsDir.appendingPathComponent(commit)
         // `allFiles` keeps the sidecars the runnable list drops -- the sidecar
@@ -573,8 +650,8 @@ enum HFCache {
           if let result = buildSideloadedEntry(
             repoDir: repoDir, filename: filename, shardFiles: nil,
             snapshotDir: snapshotDir, siblings: allFiles, fm: fm
-          ), seenIds.insert(result.entry.id).inserted {
-            results.append(result)
+          ) {
+            keep(result)
           }
         }
 
@@ -595,11 +672,12 @@ enum HFCache {
           if let result = buildSideloadedEntry(
             repoDir: repoDir, filename: firstShard, shardFiles: sorted,
             snapshotDir: snapshotDir, siblings: allFiles, fm: fm
-          ), seenIds.insert(result.entry.id).inserted {
-            results.append(result)
+          ) {
+            keep(result)
           }
         }
       }
+      results.append(contentsOf: found.values)
     }
 
     return results

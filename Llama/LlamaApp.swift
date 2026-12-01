@@ -147,6 +147,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     // be arranged with an async scan.
     ModelManager.shared.scanNow()
 
+    // Look for installed models whose files changed on Hugging Face.
+    ModelManager.shared.startUpdateChecks()
+
     // Create the AppKit-based status bar menu (installed models only for now)
     menuController = MenuController(checkForUpdates: { [weak self] in
       self?.updaterController?.checkForUpdates(nil)

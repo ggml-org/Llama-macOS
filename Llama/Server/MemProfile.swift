@@ -212,6 +212,11 @@ enum MemProfileCache {
     }
   }
 
+  /// Drops a model's cached profile, so the next scan measures it again.
+  static func remove(modelId: String) {
+    try? FileManager.default.removeItem(at: cachePath(for: modelId))
+  }
+
   // MARK: - Private
 
   /// Returns the cache file path for a model ID.

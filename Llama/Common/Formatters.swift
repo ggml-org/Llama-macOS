@@ -220,9 +220,14 @@ extension Format {
   /// If a note is provided, it replaces the line: an incompatibility
   /// ("Requires a Mac with 32 GB+ of memory") or a failed load ("Couldn’t load")
   /// For sideloaded models awaiting their MemProfile: "3.1 GB  ∣  estimating..."
+  ///
+  /// `updateAvailable` ends the line with "Update" in the accent color -- the
+  /// model's files changed on Hugging Face (see `ModelManager+Updates`). The
+  /// model page has the action; the row only flags it.
   static func modelMetadata(
     for model: Model,
-    note: String? = nil
+    note: String? = nil,
+    updateAvailable: Bool = false
   ) -> NSAttributedString {
     let result = NSMutableAttributedString()
 
@@ -264,6 +269,13 @@ extension Format {
         // and projected memory usage are available on the model page, so the
         // collapsed row stays focused on the current choice.
         result.append(NSAttributedString(string: tier.label, attributes: secondaryAttributes))
+      }
+
+      if updateAvailable {
+        result.append(NSAttributedString(string: "  ∣  ", attributes: secondaryAttributes))
+        var accent = secondaryAttributes
+        accent[.foregroundColor] = NSColor.controlAccentColor
+        result.append(NSAttributedString(string: "Update", attributes: accent))
       }
     }
 

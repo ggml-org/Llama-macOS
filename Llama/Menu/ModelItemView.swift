@@ -216,7 +216,9 @@ final class ModelItemView: ItemView, NSGestureRecognizerDelegate {
   @objc private func didClickRow() {
     let isInstalled = modelManager.isInstalled(model)
 
-    if !model.isCompatible() && !isInstalled {
+    // Files on disk, not `isInstalled`: an installed model that's updating
+    // reads as downloading, and its row still has to pause.
+    if !model.isCompatible() && !modelManager.hasInstalledFiles(model) {
       NSSound.beep()
       return
     }
@@ -262,18 +264,23 @@ final class ModelItemView: ItemView, NSGestureRecognizerDelegate {
     var isInstalled = false
     var fraction: Double?
     var downloadedBytes: Int64 = 0
+    // What the transfer fetches -- the files an update replaces, not the
+    // whole model, when it's an update.
+    var totalBytes = model.fileSize
     switch status {
     case .available:
       break
     case .downloading(let progress):
       isDownloading = true
       downloadedBytes = progress.completedUnitCount
+      totalBytes = progress.totalUnitCount
       if progress.totalUnitCount > 0 {
         fraction = Double(progress.completedUnitCount) / Double(progress.totalUnitCount)
       }
     case .paused(let bytes, let total):
       isPaused = true
       downloadedBytes = bytes
+      totalBytes = total
       if total > 0 { fraction = Double(bytes) / Double(total) }
     case .installed:
       isInstalled = true
@@ -319,7 +326,7 @@ final class ModelItemView: ItemView, NSGestureRecognizerDelegate {
     if showAsDownloading {
       subtitleLabel.attributedStringValue = Format.downloadSubtitle(
         downloadedBytes: downloadedBytes,
-        totalBytes: model.fileSize,
+        totalBytes: totalBytes,
         paused: isPaused,
         verifying: modelManager.isVerifying(model),
         bytesPerSecond: modelManager.downloadRate(for: model)
@@ -327,7 +334,8 @@ final class ModelItemView: ItemView, NSGestureRecognizerDelegate {
     } else {
       subtitleLabel.attributedStringValue = Format.modelMetadata(
         for: model,
-        note: note
+        note: note,
+        updateAvailable: modelManager.updates[model.id] != nil
       )
     }
 
@@ -364,7 +372,8 @@ final class ModelItemView: ItemView, NSGestureRecognizerDelegate {
 
   override var highlightEnabled: Bool {
     // Incompatible, not-installed rows can't be acted on -- no highlight.
-    if !model.isCompatible() && !modelManager.isInstalled(model) {
+    // (An updating one can: it pauses and cancels like any download.)
+    if !model.isCompatible() && !modelManager.hasInstalledFiles(model) {
       return false
     }
     return true

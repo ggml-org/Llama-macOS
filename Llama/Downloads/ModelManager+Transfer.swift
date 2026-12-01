@@ -272,20 +272,46 @@ extension ModelManager {
       return
     }
 
+    completeDownload(model: model, plan: writer.plan)
+  }
+
+  /// Wraps up a download whose files are all in the cache: when the last
+  /// file is promoted, or straight after linking when an update had nothing
+  /// left to fetch.
+  func completeDownload(model: Model, plan: HFDownloadPlan) {
+    let modelId = model.id
     activeDownloads.removeValue(forKey: modelId)
     logger.info("All downloads completed for model: \(model.displayName)")
     // Clean up the now-empty partial dir (the files themselves moved to blobs).
-    HFCache.removePartials(cacheDir: cacheDir, modelId: modelId)
-    // Optimistically mark the model installed before the async cache re-scan
-    // lands. Without this, the model is neither downloading nor installed for
-    // a beat, so its row hops back to the catalog list and then reappears.
-    // The scan below replaces `downloadedModels` wholesale with the
-    // authoritative on-disk entry, so no dedup is needed.
-    if !downloadedModels.contains(where: { $0.id == modelId }) {
-      downloadedModels.append(model)
-      downloadedModels.sort(by: Model.displayOrder(_:_:))
+    HFCache.removePartials(cacheDir: UserSettings.hfCacheDirectory, modelId: modelId)
+
+    if resolvedPaths[modelId] != nil {
+      // An update: the model is now complete in the plan's snapshot, and
+      // still in the one it was installed in. Remove that copy before the
+      // re-scan, so the scan finds the new one only.
+      updates.removeValue(forKey: modelId)
+      // New weights can take different memory -- profile them again.
+      MemProfileCache.remove(modelId: modelId)
+      removeOtherSnapshotCopies(
+        of: modelId, repoDir: plan.repoDir, commit: plan.commit,
+        relativePaths: model.allDownloadUrls.map {
+          HFCache.repoRelativePath(from: $0) ?? $0.lastPathComponent
+        }
+      ) { [weak self] in
+        self?.refreshDownloadedModels()
+      }
+    } else {
+      // Optimistically mark the model installed before the async cache re-scan
+      // lands. Without this, the model is neither downloading nor installed for
+      // a beat, so its row hops back to the catalog list and then reappears.
+      // The scan below replaces `downloadedModels` wholesale with the
+      // authoritative on-disk entry, so no dedup is needed.
+      if !downloadedModels.contains(where: { $0.id == modelId }) {
+        downloadedModels.append(model)
+        downloadedModels.sort(by: Model.displayOrder(_:_:))
+      }
+      refreshDownloadedModels()
     }
-    refreshDownloadedModels()
     // Let the menu bar flag the finished download on its icon, in case the
     // user walked away during a long download and isn't watching the menu.
     NotificationCenter.default.post(name: .LBModelDownloadDidComplete, object: nil)

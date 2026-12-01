@@ -707,6 +707,20 @@ final class MenuController: NSObject, NSMenuDelegate {
     // (the primary action on a model); Load/Unload follows the model's state
     // (status-change rebuilds keep it current); Delete closes the set.
     menu.addItem(NSMenuItem.viewItem(with: SeparatorView(height: SeparatorView.pageHeight)))
+    // Ahead of Chat when there's one: it's what the row's "Update" sent the
+    // user here for. Detail is what it downloads -- only the changed files.
+    // Clicking returns to the list, where the row shows the transfer like any
+    // download (pause, resume, cancel); the model keeps working meanwhile.
+    if let update = modelManager.updates[model.id] {
+      menu.addItem(NSMenuItem.viewItem(with: ActionItemView(
+        title: "Update", symbol: "arrow.down.circle",
+        detail: Format.bytesAdaptive(update.downloadBytes)
+      ) { [weak self] in
+        self?.actionHandler.update(model: model)
+        self?.selectedModelId = nil
+        self?.rebuildMenuIfPossible()
+      }))
+    }
     // Decision and embedding models can't chat and the request builder only
     // writes chat requests, so both rows are left off their pages -- a Chat
     // row that opens a WebUI erroring on every message is worse than no row.

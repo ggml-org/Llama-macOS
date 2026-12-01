@@ -30,9 +30,17 @@ class ModelManager: NSObject, URLSessionDataDelegate {
   /// downloading, or paused (have a leftover `.partial` dir from a previous
   /// session). This is the primary list shown in the "Installed" section of
   /// the menu.
+  ///
+  /// An installed model that's being updated is in more than one of the three
+  /// lists, and gets one row: the installed one, which shows the update's
+  /// transfer (see `status(for:)`).
   var managedModels: [Model] {
-    (downloadedModels + downloadingModels + pausedModels)
-      .sorted(by: Model.displayOrder(_:_:))
+    let installedIds = Set(downloadedModels.map(\.id))
+    let downloading = downloadingModels.filter { !installedIds.contains($0.id) }
+    let paused = pausedModels.filter {
+      !installedIds.contains($0.id) && activeDownloads[$0.id] == nil
+    }
+    return (downloadedModels + downloading + paused).sorted(by: Model.displayOrder(_:_:))
   }
 
   var downloadingModels: [Model] {
@@ -40,8 +48,8 @@ class ModelManager: NSObject, URLSessionDataDelegate {
   }
 
   /// Entries with on-disk `.partial` bytes but no in-flight transfer.
-  /// `apply(_:)` excludes ids that are installed or actively downloading at
-  /// refresh time.
+  /// `apply(_:)` excludes ids that are actively downloading at refresh time.
+  /// An installed id here is a paused update.
   var pausedModels: [Model] {
     pausedDownloads.values.map(\.model)
   }
@@ -91,6 +99,18 @@ class ModelManager: NSObject, URLSessionDataDelegate {
   /// Minimum interval between progress notifications, to prevent excessive UI
   /// refreshes. The per-download timestamp lives on the `ActiveDownload` entry.
   let notificationThrottleInterval: TimeInterval = 0.1
+
+  /// Each installed repo's files on Hugging Face, by repo-relative path, as
+  /// the last update check fetched them. Keyed by `org/repo`.
+  var upstreamFiles: [String: [String: HFRepoResolver.Sibling]] = [:]
+
+  /// Installed models whose files changed on Hugging Face, by model id --
+  /// derived from `upstreamFiles` and the installed files on every scan and
+  /// check (see `ModelManager+Updates`).
+  var updates: [String: ModelUpdate] = [:]
+
+  /// Repeats the update check while the app runs.
+  var updateCheckTimer: Timer?
 
   override init() {
     super.init()
@@ -164,6 +184,14 @@ class ModelManager: NSObject, URLSessionDataDelegate {
       return
     }
 
+    // A paused update's row is the installed model, whose files are local --
+    // the paused entry has the one to download, with each file's remote URL.
+    let model = pausedDownloads[model.id]?.model ?? model
+
+    // An installed model downloading again is an update: its files changed on
+    // Hugging Face (see `ModelManager+Updates`).
+    let isUpdate = resolvedPaths[model.id] != nil
+
     // Transition paused → downloading. Bytes-on-disk are already in the `.partial`
     // file, so no need to hold them in pausedDownloads once the transfer is live.
     // We do keep the byte count around to pre-seed the placeholder Progress below —
@@ -174,8 +202,18 @@ class ModelManager: NSObject, URLSessionDataDelegate {
     // offline again the transient path parks it anew.
     let resumedBytes = pausedDownloads.removeValue(forKey: model.id)?.bytesOnDisk ?? 0
 
-    let filesToDownload = try prepareDownload(for: model)
-    guard !filesToDownload.isEmpty else { return }
+    // A fresh download skips the files the cache already has (`filesRequired`).
+    // An update assumes none: once the plan says what each file is now,
+    // `linkCachedFiles` links every one whose content is on disk -- all the
+    // unchanged ones -- and hands back the rest to download.
+    let filesToDownload: [URL]
+    if isUpdate {
+      try validateDiskSpace(for: model, remainingBytes: updates[model.id]?.downloadBytes ?? 0)
+      filesToDownload = []
+    } else {
+      filesToDownload = try prepareDownload(for: model)
+      guard !filesToDownload.isEmpty else { return }
+    }
 
     logger.info("Starting download for model: \(model.displayName)")
 
@@ -191,7 +229,12 @@ class ModelManager: NSObject, URLSessionDataDelegate {
     // value matches what `ActiveDownload.refreshProgress` will compute once writers open
     // (completedFilesBytes=0 + activeBytes=existing partial bytes), so there's no jump.
     let modelId = model.id
-    let totalUnitCount = max(remainingBytesRequired(for: model), 1)
+    // An update's total is only the files it fetches, not the model's.
+    let totalUnitCount = max(
+      isUpdate
+        ? max(updates[modelId]?.downloadBytes ?? 0, resumedBytes)
+        : remainingBytesRequired(for: model),
+      1)
     let progress = Progress(totalUnitCount: totalUnitCount)
     progress.completedUnitCount = min(resumedBytes, totalUnitCount)
     activeDownloads[modelId] = ActiveDownload(model: model, progress: progress)
@@ -226,7 +269,14 @@ class ModelManager: NSObject, URLSessionDataDelegate {
         self.activeDownloads[modelId]?.plan = plan
         self.logger.info("HF download plan ready for \(model.displayName): \(plan.repoDir)")
         let unlinked = self.linkCachedFiles(for: model, plan: plan, downloading: filesToDownload)
-        self.startDownloadTasks(model: model, files: filesToDownload + unlinked)
+        let files = filesToDownload + unlinked
+        // An update whose changed files are all in the cache already (another
+        // quant's update brought in the mmproj they share) has nothing to fetch.
+        guard !files.isEmpty else {
+          self.completeDownload(model: model, plan: plan)
+          return
+        }
+        self.startDownloadTasks(model: model, files: files)
       }
     }
   }
@@ -426,17 +476,30 @@ class ModelManager: NSObject, URLSessionDataDelegate {
   }
 
   /// Gets the current status of a model.
+  /// A download comes before installed: an installed model being updated
+  /// shows the update's transfer, as any downloading row does.
   func status(for model: Model) -> ModelStatus {
-    if downloadedModels.contains(where: { $0.id == model.id }) {
-      return .installed
-    }
+    let isInstalled = hasInstalledFiles(model)
     if let download = activeDownloads[model.id] {
       return .downloading(download.progress)
     }
     if let paused = pausedDownloads[model.id] {
-      return .paused(bytesOnDisk: paused.bytesOnDisk, totalBytes: model.fileSize)
+      // A paused update counts only the files it fetches.
+      let total =
+        isInstalled ? (updates[model.id]?.downloadBytes ?? paused.model.fileSize) : model.fileSize
+      return .paused(bytesOnDisk: paused.bytesOnDisk, totalBytes: total)
+    }
+    if isInstalled {
+      return .installed
     }
     return .available
+  }
+
+  /// Whether the model is on disk and runnable -- true for an installed model
+  /// in the middle of an update too, unlike `isInstalled`, which follows the
+  /// row's status.
+  func hasInstalledFiles(_ model: Model) -> Bool {
+    downloadedModels.contains(where: { $0.id == model.id })
   }
 
   /// Whether an in-flight download has all its bytes and is verifying them
@@ -483,7 +546,7 @@ class ModelManager: NSObject, URLSessionDataDelegate {
           try HFCache.deleteModelFiles(
             cacheDir: cacheDir,
             repoDir: paths.hfRepoDirName,
-            paths: paths,
+            paths: paths.allPaths,
             keeping: inUse
           )
         }
@@ -643,7 +706,12 @@ class ModelManager: NSObject, URLSessionDataDelegate {
 
   /// The scan itself: pure disk work, no state touched, so it can run on the
   /// main actor at launch or off it for every later refresh.
-  nonisolated private static func scan(cacheDir hfCacheDir: URL) -> ScanResult {
+  ///
+  /// `downloadingIds` are the downloads running at the time, whose partials
+  /// the cleanup below must leave alone.
+  nonisolated private static func scan(
+    cacheDir hfCacheDir: URL, downloadingIds: Set<String>
+  ) -> ScanResult {
     let discovered = HFCache.scanForSideloaded(cacheDir: hfCacheDir)
 
     // Apply cached mem-profile when available; queue the rest for async probing.
@@ -662,9 +730,13 @@ class ModelManager: NSObject, URLSessionDataDelegate {
       models.append(entry)
     }
 
-    // Garbage-collect partial dirs whose target is now installed.
-    let installedIds = Set(models.map(\.id))
-    HFCache.cleanInstalledPartials(cacheDir: hfCacheDir, installedIds: installedIds)
+    // Garbage-collect partial dirs whose target is now installed -- except
+    // an update's, which is an installed model's by definition: one running,
+    // or one paused with bytes to resume from.
+    let finishedIds = Set(models.map(\.id)).subtracting(downloadingIds).filter {
+      HFCache.partialBytes(cacheDir: hfCacheDir, modelId: $0) == 0
+    }
+    HFCache.cleanInstalledPartials(cacheDir: hfCacheDir, installedIds: finishedIds)
 
     // Rehydrate paused rows for downloads interrupted in a previous session:
     // decode each on-disk placeholder back into a `Model` and pair it with its
@@ -689,10 +761,11 @@ class ModelManager: NSObject, URLSessionDataDelegate {
     if applySimulatedModelsIfEnabled() { return }
 
     let hfCacheDir = UserSettings.hfCacheDirectory
+    let downloadingIds = Set(activeDownloads.keys)
 
     // Move directory reading to background queue to avoid blocking main thread
     Task.detached { [weak self] in
-      let result = Self.scan(cacheDir: hfCacheDir)
+      let result = Self.scan(cacheDir: hfCacheDir, downloadingIds: downloadingIds)
       guard let self else { return }
       await MainActor.run { self.apply(result) }
     }
@@ -716,7 +789,7 @@ class ModelManager: NSObject, URLSessionDataDelegate {
   /// the user actually has.
   func scanNow() {
     if applySimulatedModelsIfEnabled() { return }
-    apply(Self.scan(cacheDir: UserSettings.hfCacheDirectory))
+    apply(Self.scan(cacheDir: UserSettings.hfCacheDirectory, downloadingIds: []))
   }
 
   /// DEBUG fixture: replaces the real cache scan with a large, realistic list so
@@ -740,12 +813,13 @@ class ModelManager: NSObject, URLSessionDataDelegate {
   private func apply(_ result: ScanResult) {
     downloadedModels = result.models.sorted(by: Model.displayOrder(_:_:))
     resolvedPaths = result.resolvedPaths
-    // Drop paused entries that are now installed or actively downloading, then
-    // fold in the rehydrated on-disk placeholders. The merge is idempotent: a
-    // download paused this session has both an in-memory entry and a placeholder
+    // Drop paused entries that are actively downloading, then fold in the
+    // rehydrated on-disk placeholders. The merge is idempotent: a download
+    // paused this session has both an in-memory entry and a placeholder
     // carrying the same `Model`, and an active download's id is excluded below.
-    let excluded = Set(downloadedModels.map(\.id))
-      .union(activeDownloads.keys)
+    // Installed ids stay: those are paused updates (the scan already cleared
+    // the partials of downloads that simply finished).
+    let excluded = Set(activeDownloads.keys)
     pausedDownloads = pausedDownloads.filter { !excluded.contains($0.key) }
     for entry in result.paused where !excluded.contains(entry.model.id) {
       // Preserve an existing entry's resumeOnReconnect flag — placeholders know
@@ -759,6 +833,9 @@ class ModelManager: NSObject, URLSessionDataDelegate {
 
     // Only reload server if models.ini actually changed
     syncServer()
+
+    // The installed files may have changed under the last check's results.
+    recomputeUpdates()
 
     NotificationCenter.default.post(name: .LBModelDownloadedListDidChange, object: self)
 
@@ -817,7 +894,19 @@ class ModelManager: NSObject, URLSessionDataDelegate {
   /// Discards an ongoing or paused download — removes `.partial` files, clears
   /// bookkeeping. A subsequent start begins from byte zero.
   func cancelModelDownload(_ model: Model) {
+    let wasUpdate =
+      (activeDownloads[model.id] != nil || pausedDownloads[model.id] != nil)
+      && resolvedPaths[model.id] != nil
     tearDownActiveDownload(modelId: model.id, outcome: .discard)
+    // A cancelled update leaves the links it made in its new snapshot; the
+    // model stays where the scan found it.
+    if wasUpdate, let paths = resolvedPaths[model.id],
+      let commit = HFCache.snapshotLocation(of: paths.modelFile)?.commit
+    {
+      removeOtherSnapshotCopies(
+        of: model.id, repoDir: paths.hfRepoDirName, commit: commit,
+        relativePaths: paths.allPaths.compactMap { HFCache.snapshotLocation(of: $0)?.relativePath })
+    }
   }
 
   /// Stops an in-flight download but keeps the `.partial` bytes on disk so the user

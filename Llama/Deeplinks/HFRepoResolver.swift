@@ -159,8 +159,13 @@ enum HFRepoResolver {
   struct Sibling: Decodable {
     let rfilename: String
     let size: Int64?
-    private enum CodingKeys: String, CodingKey {
-      case rfilename, size
+    /// Present for files stored in LFS -- every GGUF is.
+    let lfs: LFS?
+
+    struct LFS: Decodable {
+      /// The file's content hash -- the name its blob has in the HF cache,
+      /// which is what the update check compares installed files against.
+      let sha256: String
     }
   }
 
@@ -168,10 +173,12 @@ enum HFRepoResolver {
     let siblings: [Sibling]?
   }
 
-  private static func fetchSiblings(repo: String, token: String?) async throws -> [Sibling] {
-    // `?blobs=true` asks HF to populate `siblings[].size` alongside filenames.
-    // Without it, many responses omit sizes and we'd have to HEAD every
-    // candidate just to rank them.
+  /// Lists a repo's files. Also what the model update check calls, once per
+  /// installed repo: the one request carries every file's hash.
+  static func fetchSiblings(repo: String, token: String?) async throws -> [Sibling] {
+    // `?blobs=true` asks HF to populate `siblings[].size` (and `lfs.sha256`)
+    // alongside filenames. Without it, many responses omit sizes and we'd have
+    // to HEAD every candidate just to rank them.
     guard let url = URL(string: "https://huggingface.co/api/models/\(repo)?blobs=true") else {
       throw ResolveError.repoNotFound(repo)
     }
@@ -424,7 +431,7 @@ enum HFRepoResolver {
     path.lowercased().hasSuffix(".gguf")
   }
 
-  private static func resolveUrl(repo: String, path: String) -> URL {
+  static func resolveUrl(repo: String, path: String) -> URL {
     // Encode each path segment separately so `/` stays a delimiter.
     let encodedPath =
       path

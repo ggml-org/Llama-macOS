@@ -34,6 +34,18 @@ final class ModelActionHandler {
     modelManager.deleteDownloadedModel(model)
   }
 
+  /// Starts downloading the model's changed files (see `ModelManager+Updates`).
+  func update(model: Model) {
+    do {
+      try modelManager.updateModel(model)
+    } catch {
+      ModalPresentation.showAlert(
+        style: .warning,
+        title: error.localizedDescription,
+        body: (error as? LocalizedError)?.recoverySuggestion)
+    }
+  }
+
   /// Discards an in-flight or paused download and its `.partial` files.
   /// Used by the red X button; works in both `.downloading` and `.paused` states.
   func cancelDownload(for model: Model) {
