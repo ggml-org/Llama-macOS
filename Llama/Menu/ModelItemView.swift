@@ -160,7 +160,7 @@ final class ModelItemView: ItemView, NSGestureRecognizerDelegate {
     let leading = NSStackView(views: [iconView, textColumn])
     leading.orientation = .horizontal
     leading.alignment = .centerY
-    leading.spacing = 6
+    leading.spacing = Layout.iconTextSpacing
 
     // Spacer
     let spacer = NSView()

@@ -563,26 +563,22 @@ final class MenuController: NSObject, NSMenuDelegate {
     let modelsUrl = URL(string: "http://\(host):\(LlamaServer.port)/models")
     let header = SectionHeaderView(title: "Installed", linkText: "models", linkUrl: modelsUrl)
 
-    // Pinned models get a section of their own above Installed, so the models
-    // someone reaches for most are always at the top. A section rather than a
-    // marker on the row: a trailing star took width from the title and
-    // truncated its chips, and a star on the icon or the metadata line was
-    // either crowded or hard to read. Nothing pinned, no section -- the menu
-    // looks as it always has. Only the menu splits them out: other surfaces
-    // (the capture selector, `models.ini`) keep their own ordering.
+    // Pinned models go first in the list, so the models someone reaches for
+    // most are always at the top, with a dashed line between them and the rest.
+    // Within Installed rather than in a section of their own: they are
+    // installed models too, and a separate section made Installed look
+    // incomplete. The line marks the split -- without it the order looks like
+    // a sorting bug -- and is dashed and inset (see `SeparatorView`) so it
+    // doesn't read as another section. Only the menu moves them up: other
+    // surfaces (the capture selector, `models.ini`) keep their own ordering.
     let pinnedIds = UserSettings.pinnedModelIds
     let pinned = models.filter { pinnedIds.contains($0.id) }
     let models = models.filter { !pinnedIds.contains($0.id) }
-    if !pinned.isEmpty {
-      menu.addItem(NSMenuItem.viewItem(with: SectionHeaderView(title: "Pinned")))
-      buildInstalledRows(pinned, collidingKeys: collidingKeys).forEach { menu.addItem($0) }
-      // Every installed model pinned: nothing left for Installed, so it
-      // and its header go. The /models link goes with them -- an edge case
-      // not worth a second home for the link.
-      guard !models.isEmpty else { return }
-      menu.addItem(NSMenuItem.viewItem(with: SeparatorView()))
-    }
     menu.addItem(NSMenuItem.viewItem(with: header))
+    buildInstalledRows(pinned, collidingKeys: collidingKeys).forEach { menu.addItem($0) }
+    if !pinned.isEmpty && !models.isEmpty {
+      menu.addItem(NSMenuItem.viewItem(with: SeparatorView(dashed: true)))
+    }
 
     // Progressive disclosure: a long list pushes the footer (Settings/Quit) past
     // the bottom of the screen, so when collapsed we show only the first
@@ -597,8 +593,8 @@ final class MenuController: NSObject, NSMenuDelegate {
       // Always keep "live" rows on screen even past the fold -- a running model
       // or an in-flight download below row N would otherwise vanish when
       // collapsed, hiding exactly the rows the user most wants to watch. Only
-      // idle models get hidden. (Pinned models are never collapsed -- they're in
-      // their own section above.)
+      // idle models get hidden. (Pinned models are never collapsed -- they're
+      // added above, outside this count.)
       visibleModels = Array(models.prefix(Self.installedCollapsedCount))
       visibleModels += models.dropFirst(Self.installedCollapsedCount).filter(isLiveRow)
     }
@@ -797,7 +793,7 @@ final class MenuController: NSObject, NSMenuDelegate {
       hfRow?.openInBrowser(url)
     }
     menu.addItem(NSMenuItem.viewItem(with: hfRow))
-    // Pin keeps a model in the Pinned section at the top of the menu. Like
+    // Pin keeps a model at the top of the installed list. Like
     // Load/Unload, one row whose title says what clicking it will do. The page
     // rebuilds in place, so the row flips right away and the menu stays open.
     let isPinned = UserSettings.isPinned(model.id)

@@ -32,7 +32,7 @@ enum Layout {
     // stack's two 6pt gaps around the flexible spacer (present even when the
     // trailing accessories are hidden) — see ModelItemView.setupLayout.
     let rowChrome =
-      (outerHorizontalPadding + innerHorizontalPadding) * 2 + iconViewSize + 6 + 12
+      (outerHorizontalPadding + innerHorizontalPadding) * 2 + iconViewSize + iconTextSpacing + 12
     menuWidth = min(max(maxTitleWidth + rowChrome, baseMenuWidth), maxMenuWidth)
   }
   /// Distance from menu edge to background view (used in all menu items).
@@ -47,6 +47,9 @@ enum Layout {
   static let uiIconSize: CGFloat = 16
   /// Size for IconView containers (circular backgrounds for installed model icons).
   static let iconViewSize: CGFloat = 28
+  /// Gap between a model row's icon and its text. Also where a dashed
+  /// separator starts (see `SeparatorView`), so it lines up with the text.
+  static let iconTextSpacing: CGFloat = 6
   /// Vertical spacing between text lines in stacked labels (e.g., model name and metadata).
   static let textLineSpacing: CGFloat = 2
   /// Available width for content inside menu items (menu width minus outer and inner padding).

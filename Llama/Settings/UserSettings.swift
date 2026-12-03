@@ -98,8 +98,8 @@ enum UserSettings {
     }
   }
 
-  /// Ids of the models the user pinned, which the menu lists in a `Pinned`
-  /// section above the rest. Kept by id like `modelLastUsedDates`, so a deleted
+  /// Ids of the models the user pinned, which the menu lists first among the
+  /// installed models, above a dashed line. Kept by id like `modelLastUsedDates`, so a deleted
   /// model's entry is inert -- and comes back into effect if the same model is
   /// downloaded again, which is what someone re-downloading a pinned model
   /// would expect.
