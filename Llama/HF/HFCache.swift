@@ -126,6 +126,18 @@ enum HFCache {
 
   /// Bytes downloaded so far across a single model's `.partial` files.
   /// Returns 0 if the dir doesn't exist or contains no `.partial` files.
+  static func partialBytes(cacheDir: URL, modelId: String) -> Int64 {
+    partialProgress(cacheDir: cacheDir, modelId: modelId).done
+  }
+
+  /// Bytes downloaded so far (`done`) and the full size of the files being
+  /// downloaded (`total`), across a single model's `.partial` files. Both 0
+  /// if the dir doesn't exist or contains no `.partial` files.
+  ///
+  /// `total` is what a paused update fetches -- only the changed files have
+  /// partials -- so its row can show it after a relaunch, before the update
+  /// check has said what changed. Every file's state, with its size, is saved
+  /// before its first byte, so all of an update's files are counted.
   ///
   /// Counts from each file's saved segment state (`PartialState`): a
   /// `.partial` fills at several offsets at once, so its length is no measure.
@@ -135,7 +147,7 @@ enum HFCache {
   /// Walks recursively — some HF repos nest GGUFs in per-quant subdirs
   /// (e.g. `Q4_K_M/model.gguf`), and the partial layout mirrors the repo
   /// layout, so partials can live one level deep.
-  static func partialBytes(cacheDir: URL, modelId: String) -> Int64 {
+  static func partialProgress(cacheDir: URL, modelId: String) -> (done: Int64, total: Int64) {
     let dir = partialDir(cacheDir: cacheDir, modelId: modelId)
     let fm = FileManager.default
     guard
@@ -144,8 +156,9 @@ enum HFCache {
         includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey],
         options: [.skipsHiddenFiles]
       )
-    else { return 0 }
+    else { return (0, 0) }
 
+    var done: Int64 = 0
     var total: Int64 = 0
     for case let url as URL in enumerator {
       guard url.pathExtension == "partial" else { continue }
@@ -153,9 +166,16 @@ enum HFCache {
         let vals = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
         vals.isRegularFile == true
       else { continue }
-      total += PartialState.load(for: url)?.bytesDone ?? Int64(vals.fileSize ?? 0)
+      if let state = PartialState.load(for: url) {
+        done += state.bytesDone
+        total += state.size
+      } else {
+        // An earlier version's partial: its length is what's done, and its
+        // full size isn't on disk, so it adds nothing to the total.
+        done += Int64(vals.fileSize ?? 0)
+      }
     }
-    return total
+    return (done, total)
   }
 
   /// File name of the per-download placeholder dropped next to a model's

@@ -6,6 +6,9 @@ import Foundation
 struct PausedDownload {
   let model: Model
   let bytesOnDisk: Int64
+  /// Full size of the files being downloaded, from their saved state (see
+  /// `HFCache.partialProgress`); 0 when none is on disk.
+  let totalBytes: Int64
   /// True when the pause was forced by the network path dropping mid-download;
   /// such entries auto-resume on the next offline→online edge (`handlePathUpdate`).
   /// User-initiated pauses keep this false so they stay paused. In-memory only —

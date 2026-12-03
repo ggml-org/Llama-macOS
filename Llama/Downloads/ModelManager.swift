@@ -484,9 +484,15 @@ class ModelManager: NSObject, URLSessionDataDelegate {
       return .downloading(download.progress)
     }
     if let paused = pausedDownloads[model.id] {
-      // A paused update counts only the files it fetches.
+      // A paused update counts only the files it fetches: their sizes are
+      // saved beside its partials, so this holds after a relaunch too, before
+      // the update check has run. (Its estimate is the fallback for a pause
+      // before the first file's state was written.)
       let total =
-        isInstalled ? (updates[model.id]?.downloadBytes ?? paused.model.fileSize) : model.fileSize
+        isInstalled
+        ? (paused.totalBytes > 0
+          ? paused.totalBytes : (updates[model.id]?.downloadBytes ?? paused.model.fileSize))
+        : model.fileSize
       return .paused(bytesOnDisk: paused.bytesOnDisk, totalBytes: total)
     }
     if isInstalled {
@@ -701,7 +707,7 @@ class ModelManager: NSObject, URLSessionDataDelegate {
     var models: [Model]
     var resolvedPaths: [String: ResolvedPaths]
     var needsProfile: [(id: String, path: String)]
-    var paused: [(model: Model, bytesOnDisk: Int64)]
+    var paused: [(model: Model, bytesOnDisk: Int64, totalBytes: Int64)]
   }
 
   /// The scan itself: pure disk work, no state touched, so it can run on the
@@ -743,11 +749,12 @@ class ModelManager: NSObject, URLSessionDataDelegate {
     // current bytes-on-disk. No network resolve needed — the placeholder
     // carries the full `Model`.
     let pausedEntries = HFCache.scanPlaceholders(cacheDir: hfCacheDir).compactMap {
-      url -> (model: Model, bytesOnDisk: Int64)? in
+      url -> (model: Model, bytesOnDisk: Int64, totalBytes: Int64)? in
       guard let data = try? Data(contentsOf: url),
         let model = try? JSONDecoder().decode(Model.self, from: data)
       else { return nil }
-      return (model, HFCache.partialBytes(cacheDir: hfCacheDir, modelId: model.id))
+      let progress = HFCache.partialProgress(cacheDir: hfCacheDir, modelId: model.id)
+      return (model, progress.done, progress.total)
     }
 
     return ScanResult(
@@ -827,7 +834,7 @@ class ModelManager: NSObject, URLSessionDataDelegate {
       // connectivity-parked download from auto-resuming when a refresh lands
       // mid-outage.
       pausedDownloads[entry.model.id] = PausedDownload(
-        model: entry.model, bytesOnDisk: entry.bytesOnDisk,
+        model: entry.model, bytesOnDisk: entry.bytesOnDisk, totalBytes: entry.totalBytes,
         resumeOnReconnect: pausedDownloads[entry.model.id]?.resumeOnReconnect ?? false)
     }
 
@@ -987,11 +994,12 @@ class ModelManager: NSObject, URLSessionDataDelegate {
       pausedDownloads.removeValue(forKey: modelId)
       HFCache.removePartials(cacheDir: UserSettings.hfCacheDirectory, modelId: modelId)
     case .pause(let resumeOnReconnect):
-      let bytes = HFCache.partialBytes(
+      let progress = HFCache.partialProgress(
         cacheDir: UserSettings.hfCacheDirectory, modelId: modelId)
-      if bytes > 0, let model {
+      if progress.done > 0, let model {
         pausedDownloads[modelId] = PausedDownload(
-          model: model, bytesOnDisk: bytes, resumeOnReconnect: resumeOnReconnect)
+          model: model, bytesOnDisk: progress.done, totalBytes: progress.total,
+          resumeOnReconnect: resumeOnReconnect)
       } else {
         // Failure path already wiped the partials (e.g. 404, hash mismatch) — nothing
         // to resume, so don't leave a ghost entry in pausedDownloads. Remove the
