@@ -26,12 +26,18 @@ final class ActionItemView: ItemView {
   /// - Parameters:
   ///   - title: Row label, e.g. "Chat".
   ///   - symbol: SF symbol name for the leading glyph.
+  ///   - iconColor: Glyph tint. Rows share the default; Update's accent
+  ///     tint is what sets it apart as news.
+  ///   - iconSize: Glyph point size -- a filled symbol needs a little more
+  ///     than the outline ones to read at the same weight.
   ///   - detail: Optional trailing metadata (e.g. Delete's disk footprint).
   ///   - confirmTitle: When set, requires an inline two-step confirm (see above).
   ///   - onAction: Invoked on click (or the confirming second click).
   init(
     title: String,
     symbol: String,
+    iconColor: NSColor = Theme.Colors.modelIconTint,
+    iconSize: CGFloat = 12,
     detail: String? = nil,
     confirmTitle: String? = nil,
     onAction: @escaping () -> Void
@@ -43,10 +49,11 @@ final class ActionItemView: ItemView {
     self.label = Theme.primaryLabel(title)
     super.init(frame: .zero)
 
-    // Every row shares one style, including Delete: the trash glyph and the
-    // inline confirm carry the destructiveness, so a red tint would only pull
-    // the eye toward the item you least want misclicked.
-    Theme.configure(iconView, symbol: symbol, color: Theme.Colors.modelIconTint, pointSize: 12)
+    // Rows share one style, including Delete: the trash glyph and the inline
+    // confirm carry the destructiveness, so a red tint would only pull the eye
+    // toward the item you least want misclicked. The exception is Update, which
+    // passes an accent tint: there the pull toward it is the point.
+    Theme.configure(iconView, symbol: symbol, color: iconColor, pointSize: iconSize)
 
     // Fixed-width glyph slot so labels column-align across rows regardless of
     // each symbol's natural width.

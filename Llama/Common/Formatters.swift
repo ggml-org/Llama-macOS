@@ -221,9 +221,11 @@ extension Format {
   /// ("Requires a Mac with 32 GB+ of memory") or a failed load ("Couldn’t load")
   /// For sideloaded models awaiting their MemProfile: "3.1 GB  ∣  estimating..."
   ///
-  /// `updateAvailable` ends the line with "Update" in the accent color -- the
-  /// model's files changed on Hugging Face (see `ModelManager+Updates`). The
-  /// model page has the action; the row only flags it.
+  /// `updateAvailable` ends the line with "Update available" -- the model's
+  /// files changed on Hugging Face (see `ModelManager+Updates`). The model page
+  /// has the action; the row only flags it, so it's worded as a status and
+  /// not tinted: a bare "Update" in the accent color read as a link that did
+  /// nothing when clicked.
   static func modelMetadata(
     for model: Model,
     note: String? = nil,
@@ -273,9 +275,7 @@ extension Format {
 
       if updateAvailable {
         result.append(NSAttributedString(string: "  ∣  ", attributes: secondaryAttributes))
-        var accent = secondaryAttributes
-        accent[.foregroundColor] = NSColor.controlAccentColor
-        result.append(NSAttributedString(string: "Update", attributes: accent))
+        result.append(NSAttributedString(string: "Update available", attributes: secondaryAttributes))
       }
     }
 

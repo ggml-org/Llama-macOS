@@ -703,13 +703,17 @@ final class MenuController: NSObject, NSMenuDelegate {
     // (the primary action on a model); Load/Unload follows the model's state
     // (status-change rebuilds keep it current); Delete closes the set.
     menu.addItem(NSMenuItem.viewItem(with: SeparatorView(height: SeparatorView.pageHeight)))
-    // Ahead of Chat when there's one: it's what the row's "Update" sent the
-    // user here for. Detail is what it downloads -- only the changed files.
-    // Clicking returns to the list, where the row shows the transfer like any
-    // download (pause, resume, cancel); the model keeps working meanwhile.
+    // Ahead of Chat when there's one: the row's "Update available" is what
+    // sent the user here. The only tinted glyph on the page -- a filled accent
+    // circle among the outline icons -- so it reads as news rather than one
+    // more standing action, while keeping the page's one action-row grammar.
+    // Detail is what it downloads -- only the changed files. Clicking returns
+    // to the list, where the row shows the transfer like any download (pause,
+    // resume, cancel); the model keeps working meanwhile.
     if let update = modelManager.updates[model.id] {
       menu.addItem(NSMenuItem.viewItem(with: ActionItemView(
-        title: "Update", symbol: "arrow.down.circle",
+        title: "Update available", symbol: "arrow.down.circle.fill",
+        iconColor: .controlAccentColor, iconSize: 14,
         detail: Format.bytesAdaptive(update.downloadBytes)
       ) { [weak self] in
         self?.actionHandler.update(model: model)
