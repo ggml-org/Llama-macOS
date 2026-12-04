@@ -16,8 +16,8 @@ final class ActionItemView: ItemView {
 
   /// When non-nil, the row confirms inline instead of firing on first click:
   /// the first click arms it (swapping the label to `confirmTitle`), and only a
-  /// second click within `confirmWindow` runs `onAction`. Disarms on hover-out
-  /// or timeout, restoring the original title. Nil = fire immediately.
+  /// second click within `confirmWindow` runs `onAction`. Disarms on timeout,
+  /// restoring the original title. Nil = fire immediately.
   private let confirmTitle: String?
   private var isArmed = false
   private var disarmWorkItem: DispatchWorkItem?
@@ -124,9 +124,8 @@ final class ActionItemView: ItemView {
     label.stringValue = title
   }
 
-  /// Disarm when the pointer leaves the row -- moving away is an implicit cancel.
-  override func highlightDidChange(_ highlighted: Bool) {
-    super.highlightDidChange(highlighted)
-    if !highlighted { disarm() }
-  }
+  // No disarm on hover-out: the menu clears its highlighted item on every click
+  // in a row (rows are enabled items, see `NSMenuItem.viewItem`), so a
+  // highlight-driven disarm undid the arming click straight away and Delete
+  // never asked for its second click. The timeout alone cancels a stray click.
 }
