@@ -220,7 +220,7 @@ final class GlobalInputController {
     logger.info("Dispatching captured prompt to \(url.absoluteString, privacy: .public)")
     // The installed web app when there is one, like the menu's chat rows, so
     // a captured prompt lands in the same window.
-    if SafariWebApp.open(url) { return }
+    if InstalledWebApp.open(url) { return }
     NSWorkspace.shared.open(url)
   }
 
