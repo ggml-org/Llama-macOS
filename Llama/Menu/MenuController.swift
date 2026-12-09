@@ -250,10 +250,16 @@ final class MenuController: NSObject, NSMenuDelegate {
 
   /// AppKit keeps at most one item highlighted per menu; mirror that state onto
   /// the rows so a dropped tracking event cannot leave a row lit.
+  ///
+  /// A click in a row also makes AppKit clear its highlighted item, though the
+  /// pointer hasn't moved -- the row went blank until the next mouse move (e.g.
+  /// Delete after its arming click). So a `nil` highlight keeps lit the row
+  /// that's still under the pointer; one that really left the menu clears it.
   func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
     guard menu === statusItem.menu else { return }
+    let lit = item ?? menu.items.first { ($0.view as? ItemView)?.containsPointer == true }
     for menuItem in menu.items {
-      (menuItem.view as? ItemView)?.setHighlight(menuItem === item)
+      (menuItem.view as? ItemView)?.setHighlight(menuItem === lit)
     }
   }
 

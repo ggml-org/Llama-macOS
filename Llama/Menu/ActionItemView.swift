@@ -13,6 +13,10 @@ final class ActionItemView: ItemView {
   private let symbol: String
   private let label: NSTextField
   private let title: String
+  /// Kept so `disarm` can restore the glyph and label after the armed state's red tint.
+  private let iconColor: NSColor
+  private let iconSize: CGFloat
+  private let labelColor: NSColor?
 
   /// When non-nil, the row confirms inline instead of firing on first click:
   /// the first click arms it (swapping the label to `confirmTitle`), and only a
@@ -47,12 +51,16 @@ final class ActionItemView: ItemView {
     self.title = title
     self.confirmTitle = confirmTitle
     self.label = Theme.primaryLabel(title)
+    self.labelColor = label.textColor
+    self.iconColor = iconColor
+    self.iconSize = iconSize
     super.init(frame: .zero)
 
-    // Rows share one style, including Delete: the trash glyph and the inline
-    // confirm carry the destructiveness, so a red tint would only pull the eye
-    // toward the item you least want misclicked. The exception is Update, which
-    // passes an accent tint: there the pull toward it is the point.
+    // Rows share one style at rest, including Delete: a red tint there would
+    // only pull the eye toward the item you least want misclicked. Delete turns
+    // red once armed (see `arm`), where the warning is the point. The exception
+    // at rest is Update, which passes an accent tint: there the pull toward it
+    // is the point.
     Theme.configure(iconView, symbol: symbol, color: iconColor, pointSize: iconSize)
 
     // Fixed-width glyph slot so labels column-align across rows regardless of
@@ -112,11 +120,14 @@ final class ActionItemView: ItemView {
     }
   }
 
-  /// Swaps the label to the confirm prompt and schedules an auto-disarm so a
-  /// stray first click doesn't leave the row stuck in its armed state.
+  /// Swaps the label to the confirm prompt, in red (glyph and text) -- the
+  /// usual cue that the next click destroys something -- and schedules an
+  /// auto-disarm so a stray first click doesn't leave the row stuck armed.
   private func arm(with confirmTitle: String) {
     isArmed = true
     label.stringValue = confirmTitle
+    label.textColor = .systemRed
+    Theme.configure(iconView, symbol: symbol, color: .systemRed, pointSize: iconSize)
     let workItem = DispatchWorkItem { [weak self] in self?.disarm() }
     disarmWorkItem = workItem
     DispatchQueue.main.asyncAfter(deadline: .now() + Self.confirmWindow, execute: workItem)
@@ -129,6 +140,8 @@ final class ActionItemView: ItemView {
     guard isArmed else { return }
     isArmed = false
     label.stringValue = title
+    label.textColor = labelColor
+    Theme.configure(iconView, symbol: symbol, color: iconColor, pointSize: iconSize)
   }
 
   // No disarm on hover-out: the menu clears its highlighted item on every click

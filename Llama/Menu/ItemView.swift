@@ -56,6 +56,15 @@ class ItemView: NSView {
     highlightDidChange(shouldHighlight)
   }
 
+  /// Whether the mouse pointer is over this row right now -- read from the
+  /// current pointer position rather than tracking areas, so it stays right
+  /// even when AppKit drops an enter/exit event.
+  var containsPointer: Bool {
+    guard let window else { return false }
+    let point = convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
+    return bounds.contains(point)
+  }
+
   // MARK: - Helpers
 
   /// Opens a URL in the default browser and closes the menu. Use this for any
