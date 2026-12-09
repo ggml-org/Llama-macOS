@@ -17,6 +17,12 @@ import Foundation
 /// resumes, and a pause/play glyph says so. Either way the glyph is decorative,
 /// because the whole row is the click target.
 ///
+/// An updating model is the exception: it shows the transfer like a download
+/// (progress fill, byte count), but its old files are on disk and in use, so
+/// it navigates like an installed row -- chevron, page and all. Otherwise its
+/// page, with Delete, Chat and Load, would be out of reach for as long as the
+/// update takes; pause/resume moves to the page (`UpdateProgressItemView`).
+///
 /// Cancel is the one action that doesn't fit that scheme: a downloading row
 /// genuinely has two, and nowhere to put the second. So it slides in on hover,
 /// to the left of the persistent glyph -- which keeps that glyph in the same
@@ -214,16 +220,16 @@ final class ModelItemView: ItemView, NSGestureRecognizerDelegate {
   }
 
   @objc private func didClickRow() {
-    let isInstalled = modelManager.isInstalled(model)
-
     // Files on disk, not `isInstalled`: an installed model that's updating
-    // reads as downloading, and its row still has to pause.
-    if !model.isCompatible() && !modelManager.hasInstalledFiles(model) {
+    // reads as downloading, yet still opens its page (see the class note).
+    let hasFiles = modelManager.hasInstalledFiles(model)
+
+    if !model.isCompatible() && !hasFiles {
       NSSound.beep()
       return
     }
 
-    if isInstalled {
+    if hasFiles {
       onOpen?()
     } else {
       actionHandler.performPrimaryAction(for: model)
@@ -372,7 +378,7 @@ final class ModelItemView: ItemView, NSGestureRecognizerDelegate {
 
   override var highlightEnabled: Bool {
     // Incompatible, not-installed rows can't be acted on -- no highlight.
-    // (An updating one can: it pauses and cancels like any download.)
+    // (An updating one can: it opens its page like any installed row.)
     if !model.isCompatible() && !modelManager.hasInstalledFiles(model) {
       return false
     }
@@ -390,10 +396,13 @@ final class ModelItemView: ItemView, NSGestureRecognizerDelegate {
   // (state changes while hovered) and `highlightDidChange` (hover enters/leaves).
   private func updateTrailingGlyphs() {
     cancelImageView.isHidden = !(isHighlighted && showAsDownloading)
-    // Both keyed off `showAsDownloading` rather than the live-or-paused state,
-    // so a cancelled row doesn't flash a chevron for a frame before it goes.
-    pausePlayImageView.isHidden = !showAsDownloading
-    chevronImageView.isHidden = showAsDownloading || !modelManager.isInstalled(model)
+    // Keyed off files on disk, not `isInstalled`: an updating row navigates,
+    // so it gets the chevron, not pause/play (see the class note). A cancelled
+    // fresh download has no files, so it doesn't flash a chevron for a frame
+    // before it goes.
+    let hasFiles = modelManager.hasInstalledFiles(model)
+    pausePlayImageView.isHidden = !showAsDownloading || hasFiles
+    chevronImageView.isHidden = !hasFiles
   }
 
   override func viewDidChangeEffectiveAppearance() {

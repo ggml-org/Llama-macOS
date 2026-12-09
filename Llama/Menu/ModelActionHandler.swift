@@ -30,7 +30,10 @@ final class ModelActionHandler {
   }
 
   func delete(model: Model) {
-    guard modelManager.isInstalled(model) else { return }
+    // Files on disk, not `isInstalled`: an updating model reads as downloading
+    // but is still installed, and its page offers Delete. Deleting stops the
+    // update first (see `deleteDownloadedModel`).
+    guard modelManager.hasInstalledFiles(model) else { return }
     modelManager.deleteDownloadedModel(model)
   }
 

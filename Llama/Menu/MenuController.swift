@@ -517,6 +517,8 @@ final class MenuController: NSObject, NSMenuDelegate {
         view.refresh()
       } else if let view = item.view as? ModelPageHeaderView {
         view.refresh()
+      } else if let view = item.view as? UpdateProgressItemView {
+        view.refresh()
       }
     }
   }
@@ -713,17 +715,23 @@ final class MenuController: NSObject, NSMenuDelegate {
     // sent the user here. The only tinted glyph on the page -- a filled accent
     // circle among the outline icons -- so it reads as news rather than one
     // more standing action, while keeping the page's one action-row grammar.
-    // Detail is what it downloads -- only the changed files. Clicking returns
-    // to the list, where the row shows the transfer like any download (pause,
-    // resume, cancel); the model keeps working meanwhile.
-    if let update = modelManager.updates[model.id] {
+    // Detail is what it downloads -- only the changed files. Clicking starts it
+    // and keeps the page open, where this row turns into the update's progress
+    // (pause/resume); the model keeps working, and the rest of the page with
+    // it, meanwhile.
+    if modelManager.isUpdating(model) {
+      menu.addItem(NSMenuItem.viewItem(with: UpdateProgressItemView(
+        model: model, modelManager: modelManager, actionHandler: actionHandler)))
+    } else if let update = modelManager.updates[model.id] {
       menu.addItem(NSMenuItem.viewItem(with: ActionItemView(
         title: "Update available", symbol: "arrow.down.circle.fill",
         iconColor: .controlAccentColor, iconSize: 14,
         detail: Format.bytesAdaptive(update.downloadBytes)
       ) { [weak self] in
         self?.actionHandler.update(model: model)
-        self?.selectedModelId = nil
+        // Rebuild by hand: starting an update doesn't change which models the
+        // list holds, so the downloads observer only refreshes, and this row
+        // has to be swapped for the progress one.
         self?.rebuildMenuIfPossible()
       }))
     }

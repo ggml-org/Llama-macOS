@@ -508,6 +508,14 @@ class ModelManager: NSObject, URLSessionDataDelegate {
     downloadedModels.contains(where: { $0.id == model.id })
   }
 
+  /// Whether an installed model is downloading or has paused an update: its
+  /// files are on disk and in use while new ones are fetched (see
+  /// `ModelManager+Updates`).
+  func isUpdating(_ model: Model) -> Bool {
+    hasInstalledFiles(model)
+      && (activeDownloads[model.id] != nil || pausedDownloads[model.id] != nil)
+  }
+
   /// Whether an in-flight download has all its bytes and is verifying them
   /// (see `ActiveDownload.isVerifying`).
   func isVerifying(_ model: Model) -> Bool {
