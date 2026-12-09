@@ -32,6 +32,15 @@ enum Theme {
       dark: NSColor.white.withAlphaComponent(0.65)
     )
 
+    // Red for an action that's about to destroy something (Delete's armed
+    // state). Plain systemRed was hard to read as text on a light menu,
+    // especially on the grey hover background, so light mode darkens it by
+    // mixing in 30% black; dark mode keeps systemRed, which reads fine there.
+    static let destructive = NSColor.dynamic(
+      light: NSColor.systemRed.blended(withFraction: 0.3, of: .black) ?? .systemRed,
+      dark: .systemRed
+    )
+
     // Subtle background color for visual grouping -- adapts to light/dark mode
     static let subtleBackground = NSColor.dynamic(
       light: NSColor.black.withAlphaComponent(0.06),

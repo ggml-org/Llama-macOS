@@ -126,8 +126,8 @@ final class ActionItemView: ItemView {
   private func arm(with confirmTitle: String) {
     isArmed = true
     label.stringValue = confirmTitle
-    label.textColor = .systemRed
-    Theme.configure(iconView, symbol: symbol, color: .systemRed, pointSize: iconSize)
+    label.textColor = Theme.Colors.destructive
+    Theme.configure(iconView, symbol: symbol, color: Theme.Colors.destructive, pointSize: iconSize)
     let workItem = DispatchWorkItem { [weak self] in self?.disarm() }
     disarmWorkItem = workItem
     DispatchQueue.main.asyncAfter(deadline: .now() + Self.confirmWindow, execute: workItem)
