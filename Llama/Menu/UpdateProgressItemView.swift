@@ -89,10 +89,13 @@ final class UpdateProgressItemView: ItemView {
     guard showsPaused != paused else { return }
     showsPaused = paused
     label.stringValue = paused ? "Resume update" : "Pause update"
-    // Accent while live, like the list row's pause glyph: it's the one thing on
-    // the page that's changing. Paused drops to the page's usual glyph tint.
+    // Accent in both states, like the "Update available" row it replaced: the
+    // row is the update, and keeps its color as it goes from available to
+    // live to paused. (The list row's pause glyph greys out when paused --
+    // there it only marks activity among installed rows; a paused update here
+    // is still the page's one pending thing.)
     Theme.configure(
       iconView, symbol: paused ? "play.circle" : "pause.circle",
-      color: paused ? Theme.Colors.modelIconTint : .controlAccentColor, pointSize: 14)
+      color: .controlAccentColor, pointSize: 14)
   }
 }
