@@ -712,9 +712,11 @@ final class MenuController: NSObject, NSMenuDelegate {
     // (status-change rebuilds keep it current); Delete closes the set.
     menu.addItem(NSMenuItem.viewItem(with: SeparatorView(height: SeparatorView.pageHeight)))
     // Ahead of Chat when there's one: the row's "Update available" is what
-    // sent the user here. The only tinted glyph on the page -- a filled accent
-    // circle among the outline icons -- so it reads as news rather than one
-    // more standing action, while keeping the page's one action-row grammar.
+    // sent the user here. The only tinted glyph on the page -- an accent
+    // circle among the plain outline icons -- so it reads as news rather than
+    // one more standing action, while keeping the page's one action-row
+    // grammar. Outline, not filled: it matches the "Pause update" circle it
+    // turns into, and a filled one was the heaviest mark on the page.
     // Detail is what it downloads -- only the changed files. Clicking starts it
     // and keeps the page open, where this row turns into the update's progress
     // (pause/resume); the model keeps working, and the rest of the page with
@@ -736,7 +738,7 @@ final class MenuController: NSObject, NSMenuDelegate {
       }))
     } else if let update = modelManager.updates[model.id] {
       menu.addItem(NSMenuItem.viewItem(with: ActionItemView(
-        title: "Update available", symbol: "arrow.down.circle.fill",
+        title: "Update available", symbol: "arrow.down.circle",
         iconColor: .controlAccentColor, iconSize: 14,
         detail: Format.bytesAdaptive(update.downloadBytes)
       ) { [weak self] in

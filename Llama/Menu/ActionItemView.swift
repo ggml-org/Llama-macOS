@@ -32,8 +32,8 @@ final class ActionItemView: ItemView {
   ///   - symbol: SF symbol name for the leading glyph.
   ///   - iconColor: Glyph tint. Rows share the default; Update's accent
   ///     tint is what sets it apart as news.
-  ///   - iconSize: Glyph point size -- a filled symbol needs a little more
-  ///     than the outline ones to read at the same weight.
+  ///   - iconSize: Glyph point size -- a circled symbol needs a little more
+  ///     than the bare ones, since its mark fills only part of the circle.
   ///   - detail: Optional trailing metadata (e.g. Delete's disk footprint).
   ///   - confirmTitle: When set, requires an inline two-step confirm (see above).
   ///   - onAction: Invoked on click (or the confirming second click).
