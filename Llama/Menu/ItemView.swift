@@ -81,11 +81,11 @@ class ItemView: NSView {
     dismissMenu()
   }
 
-  /// Opens a WebUI link in the Safari Web App installed for the server when
-  /// there is one (see `SafariWebApp`), otherwise in the default browser, and
-  /// closes the menu.
+  /// Opens a WebUI link in the web app installed for the server when there is
+  /// one (see `InstalledWebApp`), otherwise in the default browser, and closes
+  /// the menu.
   func openChat(_ url: URL) {
-    if SafariWebApp.open(url) {
+    if InstalledWebApp.open(url) {
       dismissMenu()
     } else {
       openInBrowser(url)
