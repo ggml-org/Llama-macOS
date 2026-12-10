@@ -8,8 +8,7 @@ import AppKit
 /// `ActionItemView`, but its content changes with every progress tick, which
 /// that view's fixed label and detail can't.
 ///
-/// Cancel isn't here: the list row's hover X still discards the update, and
-/// Delete on this page stops it before deleting the model.
+/// Cancel is its own row below this one (see `MenuController.addModelPage`).
 final class UpdateProgressItemView: ItemView {
   private let model: Model
   private let modelManager: ModelManager

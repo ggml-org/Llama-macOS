@@ -722,6 +722,18 @@ final class MenuController: NSObject, NSMenuDelegate {
     if modelManager.isUpdating(model) {
       menu.addItem(NSMenuItem.viewItem(with: UpdateProgressItemView(
         model: model, modelManager: modelManager, actionHandler: actionHandler)))
+      // Every control for the update lives here, beside Pause: the updating
+      // row in the list is plain navigation, like any installed row. No
+      // confirm click -- it discards only the partial download; the model
+      // stays installed, and "Update available" comes back.
+      menu.addItem(NSMenuItem.viewItem(with: ActionItemView(
+        title: "Cancel update", symbol: "xmark"
+      ) { [weak self] in
+        self?.actionHandler.cancelDownload(for: model)
+        // Rebuild by hand, like starting one: the list's membership doesn't
+        // change, so the downloads observer only refreshes.
+        self?.rebuildMenuIfPossible()
+      }))
     } else if let update = modelManager.updates[model.id] {
       menu.addItem(NSMenuItem.viewItem(with: ActionItemView(
         title: "Update available", symbol: "arrow.down.circle.fill",

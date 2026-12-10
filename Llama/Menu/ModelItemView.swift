@@ -21,7 +21,8 @@ import Foundation
 /// (progress fill, byte count), but its old files are on disk and in use, so
 /// it navigates like an installed row -- chevron, page and all. Otherwise its
 /// page, with Delete, Chat and Load, would be out of reach for as long as the
-/// update takes; pause/resume moves to the page (`UpdateProgressItemView`).
+/// update takes. All of the update's controls move to the page (pause/resume,
+/// cancel), so the row has no hover X either.
 ///
 /// Cancel is the one action that doesn't fit that scheme: a downloading row
 /// genuinely has two, and nowhere to put the second. So it slides in on hover,
@@ -395,12 +396,12 @@ final class ModelItemView: ItemView, NSGestureRecognizerDelegate {
   // is an actual button and stays hover-only. Called from both `refresh()`
   // (state changes while hovered) and `highlightDidChange` (hover enters/leaves).
   private func updateTrailingGlyphs() {
-    cancelImageView.isHidden = !(isHighlighted && showAsDownloading)
     // Keyed off files on disk, not `isInstalled`: an updating row navigates,
-    // so it gets the chevron, not pause/play (see the class note). A cancelled
-    // fresh download has no files, so it doesn't flash a chevron for a frame
-    // before it goes.
+    // so it gets the chevron, not pause/play or the cancel X -- those are on
+    // its page (see the class note). A cancelled fresh download has no files,
+    // so it doesn't flash a chevron for a frame before it goes.
     let hasFiles = modelManager.hasInstalledFiles(model)
+    cancelImageView.isHidden = !(isHighlighted && showAsDownloading) || hasFiles
     pausePlayImageView.isHidden = !showAsDownloading || hasFiles
     chevronImageView.isHidden = !hasFiles
   }
