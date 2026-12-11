@@ -23,8 +23,9 @@ struct MemProfile: Codable {
   /// of ctx). Maps to Model.residentBytes.
   /// 0 if unknown (e.g. probe failed).
   let residentBytes: Int
-  /// Schema version. Bumping invalidates on-disk caches via the Codable
-  /// keyNotFound mechanism documented at the top of this file.
+  static let currentSchemaVersion = 2
+
+  /// Schema version. Bumping invalidates on-disk caches in `MemProfileCache.get`.
   /// v2: switched from single-probe debug-table parse to two-probe -fitp affine
   ///     fit. Semantics of both above fields changed — v1 caches are discarded.
   let schemaVersion: Int
@@ -32,7 +33,7 @@ struct MemProfile: Codable {
   init(ctxBytesPer1kTokens: Int, residentBytes: Int = 0) {
     self.ctxBytesPer1kTokens = ctxBytesPer1kTokens
     self.residentBytes = residentBytes
-    self.schemaVersion = 2
+    self.schemaVersion = Self.currentSchemaVersion
   }
 }
 
@@ -56,12 +57,7 @@ enum MemProfileRunner {
   ///
   /// Takes ~2s per model (two probes). Returns nil on failure.
   /// Supports cancellation — terminates the subprocess if the Task is cancelled.
-  static func run(modelPath: String) async -> MemProfile? {
-    guard let llamaPath = LlamaBinaries.llamaPath else {
-      logger.error("llama binary not found")
-      return nil
-    }
-
+  static func run(modelPath: String, llamaPath: String) async -> MemProfile? {
     let ctxLo: UInt32 = 4096
     let ctxHi: UInt32 = 131072
 
@@ -191,11 +187,14 @@ enum MemProfileCache {
 
   private static let logger = Logger(subsystem: Logging.subsystem, category: "MemProfileCache")
 
-  /// Returns the cached MemProfile for a model ID, or nil if not cached.
+  /// Returns the cached MemProfile for a model ID, or nil if not cached or stale.
   static func get(modelId: String) -> MemProfile? {
     let path = cachePath(for: modelId)
-    guard let data = try? Data(contentsOf: path) else { return nil }
-    return try? JSONDecoder().decode(MemProfile.self, from: data)
+    guard let data = try? Data(contentsOf: path),
+      let profile = try? JSONDecoder().decode(MemProfile.self, from: data),
+      profile.schemaVersion == MemProfile.currentSchemaVersion
+    else { return nil }
+    return profile
   }
 
   /// Stores a MemProfile for a model ID.

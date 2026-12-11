@@ -869,11 +869,15 @@ class ModelManager: NSObject, URLSessionDataDelegate {
     // subprocess is terminated when the task is cancelled.
     memProfileTask?.cancel()
 
+    let cachedLlamaPath = LlamaInstallManager.shared.currentPath
     memProfileTask = Task.detached { [weak self] in
+      guard let llamaPath = cachedLlamaPath ?? LlamaBinaries.resolve()?.path else {
+        return
+      }
       for (modelId, modelPath) in models {
         guard !Task.isCancelled else { return }
 
-        let profile = await MemProfileRunner.run(modelPath: modelPath)
+        let profile = await MemProfileRunner.run(modelPath: modelPath, llamaPath: llamaPath)
         guard !Task.isCancelled else { return }
 
         // On failure, use a sentinel (-1) in memory so the UI drops out of

@@ -32,10 +32,9 @@ final class LlamaInstallManager {
   }
 
   /// Version of the resolved binary in use, for display (e.g. the menu footer)
-  /// and for gating flags newer than `floorVersion` (`LlamaServer.hostArgument`).
-  /// Refreshed at launch and after an install -- both before the server starts
-  /// -- and nil until first read, when no binary is present, or when its
-  /// output can't be parsed.
+  /// and filtering catalog suggestions (`minEngine`). Refreshed at launch and
+  /// after an install -- both before the server starts -- and nil until first
+  /// read, when no binary is present, or when its output can't be parsed.
   private(set) var currentVersion: LlamaVersion?
 
   /// Where the resolved binary comes from. Unmanaged installs are surfaced in
@@ -45,9 +44,8 @@ final class LlamaInstallManager {
 
   /// Path of the resolved binary, cached alongside `currentVersion` so the
   /// server launch (on the main actor) doesn't resolve again: resolving can run
-  /// a `version` subprocess, which must stay off the main actor. It also keeps
-  /// the launched binary the one `currentVersion` describes, which flag gating
-  /// relies on. Nil until first resolved, or when no binary is present.
+  /// a `version` subprocess, which must stay off the main actor. Nil until
+  /// first resolved, or when no binary is present.
   private(set) var currentPath: String?
 
   /// Ensures a usable `llama` binary is present -- installing one if none is
@@ -79,9 +77,7 @@ final class LlamaInstallManager {
       // Promote a binary staged by a previous session first -- the server isn't
       // running yet, so swapping the live path here is trivially safe.
       LlamaInstaller.promoteStaged(target: LlamaBinaries.targetVersion)
-      return LlamaBinaries.resolve().map {
-        (path: $0.path, origin: $0.origin, version: LlamaBinaries.readVersion(at: $0.path))
-      }
+      return LlamaBinaries.resolve()
     }.value
 
     guard let (path, origin, version) = found else { return await install() }
@@ -154,29 +150,29 @@ final class LlamaInstallManager {
   /// the live path is safe with the old server still running -- the process
   /// keeps its already-open file; only new launches see the new one.
   private func applyStagedNow() async {
-    let version = await Task.detached {
-      LlamaInstaller.promoteStaged(target: LlamaBinaries.targetVersion)
-      return LlamaBinaries.readVersion(at: LlamaBinaries.managedPath)
+    let target = LlamaBinaries.targetVersion
+    let promoted = await Task.detached {
+      LlamaInstaller.promoteStaged(target: target)
     }.value
-    // Set before the restart: `LlamaServer.hostArgument` gates flags on it.
-    currentVersion = version
-    logger.info("Switched to llama \(version?.tag ?? "?", privacy: .public), restarting the server")
+    guard promoted else { return }
+    currentVersion = target
+    logger.info("Switched to llama \(target.tag, privacy: .public), restarting the server")
     LlamaServer.shared.reload()
   }
 
   /// Installs (or reinstalls) the app-managed binary at the pinned target,
-  /// driving `state`. Also the retry entry point. Returns true on success.
-  @discardableResult
-  func install() async -> Bool {
+  /// driving `state`. Returns true on success.
+  private func install() async -> Bool {
     state = .installing
     do {
       try await LlamaInstaller.install(version: LlamaBinaries.targetVersion.tag)
       logger.info("Installed the app-managed llama CLI")
       // Refresh before flipping to .idle so the rebuild triggered by the state
-      // change already reflects the freshly-installed version. The freshly
-      // installed binary is app-managed.
-      await refreshVersion()
-      currentOrigin = .managed
+      // change already reflects the freshly-installed binary.
+      let found = await Task.detached { LlamaBinaries.resolve() }.value
+      currentPath = found?.path
+      currentVersion = found?.version
+      currentOrigin = found?.origin ?? .managed
       state = .idle
       return true
     } catch {
@@ -185,17 +181,5 @@ final class LlamaInstallManager {
       state = .failed(message: message)
       return false
     }
-  }
-
-  /// Resolves the in-use binary off the main thread and caches its path and
-  /// version.
-  private func refreshVersion() async {
-    let found = await Task.detached {
-      LlamaBinaries.resolve().map {
-        (path: $0.path, version: LlamaBinaries.readVersion(at: $0.path))
-      }
-    }.value
-    currentPath = found?.path
-    currentVersion = found?.version
   }
 }

@@ -97,10 +97,9 @@ enum SafariWebApp {
   /// errors.
   private static func installedApp(for url: URL) -> App? {
     guard let host = url.host?.lowercased() else { return nil }
-    var hosts: Set<String> = [host]
-    if LlamaServer.servesLoopback {
-      hosts.formUnion(["localhost", "127.0.0.1"])
-    }
+    // The server always answers on loopback (even when also bound to a LAN or
+    // Tailscale address), so an app pinned to localhost/127.0.0.1 always matches.
+    let hosts: Set<String> = [host, "localhost", "127.0.0.1"]
 
     let directory = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")
     let contents = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []

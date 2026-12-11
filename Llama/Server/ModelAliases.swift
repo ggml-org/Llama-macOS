@@ -23,7 +23,7 @@ enum ModelAliases {
   private static let logger = Logger(subsystem: Logging.subsystem, category: "ModelAliases")
 
   /// The preset key the router reads aliases from (`--alias`, comma-separated).
-  static let presetKey = "alias"
+  private static let presetKey = "alias"
 
   /// The names pointed at `modelId`, in the order the user added them.
   static func names(for modelId: String) -> [String] {
@@ -40,18 +40,14 @@ enum ModelAliases {
   private static let allowedCharacters = Set("abcdefghijklmnopqrstuvwxyz0123456789._-")
 
   /// Why `name` can't be saved as an alias, or nil if it can.
-  ///
-  /// - Parameter replacing: the alias being edited, whose own name doesn't
-  ///   count as taken.
-  static func validationError(for name: String, replacing: ModelAlias? = nil) -> String? {
+  static func validationError(for name: String) -> String? {
     if name.isEmpty {
       return "Enter a name."
     }
     if !name.allSatisfy(allowedCharacters.contains) {
       return "Use lowercase letters, digits, dots, dashes, or underscores."
     }
-    let taken = UserSettings.modelAliases.filter { $0 != replacing }.map(\.name)
-    if taken.contains(name) {
+    if UserSettings.modelAliases.contains(where: { $0.name == name }) {
       return "There's already an alias named \(name)."
     }
     // Sections a user defined in models.user.ini are models too, under

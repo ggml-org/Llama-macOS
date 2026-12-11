@@ -39,7 +39,7 @@ enum LlamaInstaller {
   /// Where a background update is staged. The live path never changes under a
   /// running server; a staged binary is promoted (renamed over `llamaPath`) at
   /// the next app launch, before the server starts.
-  static var stagedPath: String { LlamaBinaries.managedPath + ".staged" }
+  private static var stagedPath: String { LlamaBinaries.managedPath + ".staged" }
 
   /// The on-PATH symlink the app creates so `llama` works in a terminal.
   private static var symlinkPath: String { LlamaBinaries.pathEntry }
@@ -94,24 +94,26 @@ enum LlamaInstaller {
   /// Promotes a staged binary into the live path if it matches `target`, else
   /// discards it (the pin moved on since it was staged). Call at launch, before
   /// the server starts. Runs a `version` subprocess, so call off the main
-  /// thread.
-  static func promoteStaged(target: LlamaVersion) {
+  /// thread. Returns true if the staged binary was promoted.
+  @discardableResult
+  static func promoteStaged(target: LlamaVersion) -> Bool {
     let fm = FileManager.default
-    guard fm.isExecutableFile(atPath: stagedPath) else { return }
+    guard fm.isExecutableFile(atPath: stagedPath) else { return false }
 
     guard LlamaBinaries.readVersion(at: stagedPath) == target else {
       logger.info("Discarding stale staged llama binary")
       try? fm.removeItem(atPath: stagedPath)
-      return
+      return false
     }
 
     guard rename(stagedPath, llamaPath) == 0 else {
       logger.error("Couldn't promote staged llama binary: \(String(cString: strerror(errno)))")
       try? fm.removeItem(atPath: stagedPath)
-      return
+      return false
     }
     linkOnPath()
     logger.info("Promoted staged llama binary \(target.tag, privacy: .public)")
+    return true
   }
 
   // MARK: - Steps
@@ -140,25 +142,21 @@ enum LlamaInstaller {
     if FileManager.default.isExecutableFile(atPath: unzstdPath) { return }
     let tmp = try await download("\(bucketBase)/\(version)/\(arch)/\(os)/unzstd")
     defer { try? FileManager.default.removeItem(at: tmp) }
-    try atomicInstall(from: tmp, to: unzstdPath)
+    try atomicInstallExecutable(to: unzstdPath) { dest in
+      try FileManager.default.copyItem(at: tmp, to: URL(fileURLWithPath: dest))
+    }
   }
 
   /// Decompresses `zst` through the `unzstd` helper and atomically swaps the
-  /// result into `dest`. The temp output lives in `installDir` so the final
+  /// result into `dest`. The temp output lives beside `dest` so the final
   /// `rename(2)` is a same-volume atomic replace -- a crash never leaves a
   /// half-written binary in place.
   private static func decompress(zst: URL, to dest: String) throws {
-    let fm = FileManager.default
-    try fm.createDirectory(atPath: installDir, withIntermediateDirectories: true)
-
-    let tmpOut = installDir + "/llama.tmp-\(UUID().uuidString)"
-    guard fm.createFile(atPath: tmpOut, contents: nil) else {
-      throw InstallError.decompressFailed("couldn't create \(tmpOut)")
-    }
-
-    do {
-      guard let outHandle = FileHandle(forWritingAtPath: tmpOut) else {
-        throw InstallError.decompressFailed("couldn't open \(tmpOut)")
+    try atomicInstallExecutable(to: dest) { tmpOut in
+      guard FileManager.default.createFile(atPath: tmpOut, contents: nil),
+        let outHandle = FileHandle(forWritingAtPath: tmpOut)
+      else {
+        throw InstallError.decompressFailed("couldn't create \(tmpOut)")
       }
       let inHandle = try FileHandle(forReadingFrom: zst)
       let errPipe = Pipe()
@@ -181,14 +179,6 @@ enum LlamaInstaller {
         throw InstallError.decompressFailed(
           "unzstd exited \(proc.terminationStatus): \(err.prefix(200))")
       }
-
-      try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tmpOut)
-      guard rename(tmpOut, dest) == 0 else {
-        throw InstallError.installFailed("rename: \(String(cString: strerror(errno)))")
-      }
-    } catch {
-      try? fm.removeItem(atPath: tmpOut)
-      throw error
     }
   }
 
@@ -238,16 +228,18 @@ enum LlamaInstaller {
     return tempURL
   }
 
-  /// Copies `src` (possibly on another volume) onto the destination volume, then
-  /// atomically renames it into place as an executable.
-  private static func atomicInstall(from src: URL, to dest: String) throws {
+  /// Writes an executable to a temp file beside `dest`, marks it 0755, and
+  /// atomically renames it into place. Cleans up the temp file on failure.
+  private static func atomicInstallExecutable(to dest: String, write: (String) throws -> Void)
+    throws
+  {
     let fm = FileManager.default
     try fm.createDirectory(
       atPath: (dest as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
 
     let tmp = dest + ".tmp-\(UUID().uuidString)"
     do {
-      try fm.copyItem(at: src, to: URL(fileURLWithPath: tmp))
+      try write(tmp)
       try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tmp)
       guard rename(tmp, dest) == 0 else {
         throw InstallError.installFailed("rename \(dest): \(String(cString: strerror(errno)))")
