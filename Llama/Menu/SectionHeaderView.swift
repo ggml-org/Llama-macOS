@@ -5,7 +5,6 @@ import AppKit
 /// running server's /models endpoint above the Installed section).
 final class SectionHeaderView: ItemView {
   private var linkUrl: URL?
-  private let linkLabel = Theme.secondaryLabel()
 
   init(title: String = "Installed", linkText: String? = nil, linkUrl: URL? = nil) {
     self.linkUrl = linkUrl
@@ -21,6 +20,7 @@ final class SectionHeaderView: ItemView {
 
     let titleRow: NSView
     if let linkText, linkUrl != nil {
+      let linkLabel = Theme.secondaryLabel()
       linkLabel.attributedStringValue = NSAttributedString(
         string: linkText,
         attributes: [
@@ -28,8 +28,7 @@ final class SectionHeaderView: ItemView {
           .font: Theme.Fonts.secondary,
         ])
       linkLabel.isSelectable = false
-      let click = NSClickGestureRecognizer(target: self, action: #selector(openLink))
-      linkLabel.addGestureRecognizer(click)
+      addGesture(to: linkLabel, action: #selector(openLink))
 
       let row = NSStackView(views: [titleLabel, linkLabel])
       row.orientation = .horizontal
@@ -40,10 +39,7 @@ final class SectionHeaderView: ItemView {
       titleRow = titleLabel
     }
 
-    let spacer = NSView()
-    spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-
-    let rootStack = NSStackView(views: [titleRow, spacer])
+    let rootStack = NSStackView(views: [titleRow, .flexibleSpacer()])
     rootStack.orientation = .horizontal
     rootStack.alignment = .centerY
     rootStack.spacing = 6

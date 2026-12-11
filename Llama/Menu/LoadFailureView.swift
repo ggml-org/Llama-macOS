@@ -23,10 +23,8 @@ final class LoadFailureView: ItemView {
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
   private func setup() {
-    widthAnchor.constraint(equalToConstant: Layout.menuWidth).isActive = true
-
     let title = Theme.primaryLabel("Couldn’t load this model")
-    let description = wrappingLabel(Self.explanation())
+    let description = Theme.wrappingLabel(Self.explanation())
 
     // Same title + wrapped description pairing as the engine setup banner
     // (`CLISetupView`), the menu's other "something needs your attention" note.
@@ -57,16 +55,5 @@ final class LoadFailureView: ItemView {
       ? "Update it with “brew\u{00A0}upgrade\u{00A0}llama.cpp”, then restart Llama."
       : "Update it, then restart Llama."
     return "Your llama.cpp (\(version.tag)) may be too old for it. " + howTo
-  }
-
-  private func wrappingLabel(_ text: String) -> NSTextField {
-    let label = Theme.tertiaryLabel(text)
-    label.cell?.wraps = true
-    label.cell?.isScrollable = false
-    label.usesSingleLineMode = false
-    label.maximumNumberOfLines = 0
-    label.lineBreakMode = .byWordWrapping
-    label.preferredMaxLayoutWidth = Layout.contentWidth
-    return label
   }
 }

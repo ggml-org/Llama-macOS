@@ -17,19 +17,17 @@ final class CLISetupView: ItemView {
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
   private func setup() {
-    widthAnchor.constraint(equalToConstant: Layout.menuWidth).isActive = true
-
     let views: [NSView]
     switch state {
     case .installing:
       let title = Theme.primaryLabel("Setting up llama…")
-      let description = wrappingLabel(
+      let description = Theme.wrappingLabel(
         "Downloading the engine. This only happens once.")
       views = [title, description]
 
     case .failed(let message):
       let title = Theme.primaryLabel("Couldn’t download engine")
-      let description = wrappingLabel(
+      let description = Theme.wrappingLabel(
         "Llama needs to download llama.cpp once, but the download failed. " + message)
       views = [title, description, actionLink("Retry")]
 
@@ -57,17 +55,6 @@ final class CLISetupView: ItemView {
     link.isSelectable = false
     addGesture(to: link, action: #selector(recheck))
     return link
-  }
-
-  private func wrappingLabel(_ text: String) -> NSTextField {
-    let label = Theme.tertiaryLabel(text)
-    label.cell?.wraps = true
-    label.cell?.isScrollable = false
-    label.usesSingleLineMode = false
-    label.maximumNumberOfLines = 0
-    label.lineBreakMode = .byWordWrapping
-    label.preferredMaxLayoutWidth = Layout.contentWidth
-    return label
   }
 
   @objc private func recheck() {

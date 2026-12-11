@@ -169,16 +169,11 @@ final class ModelItemView: ItemView, NSGestureRecognizerDelegate {
     leading.alignment = .centerY
     leading.spacing = Layout.iconTextSpacing
 
-    // Spacer
-    let spacer = NSView()
-    spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-    spacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
     // Trailing glyphs, gated in `updateTrailingGlyphs`. Cancel comes first so it
     // opens a column to the left of the persistent glyph, which stays put. The
     // chevron and pause/play never show at once, so they share the last column.
     let rootStack = NSStackView(
-      views: [leading, spacer, cancelImageView, chevronImageView, pausePlayImageView])
+      views: [leading, .flexibleSpacer(), cancelImageView, chevronImageView, pausePlayImageView])
     rootStack.orientation = .horizontal
     rootStack.alignment = .centerY
     rootStack.spacing = 6
@@ -186,12 +181,8 @@ final class ModelItemView: ItemView, NSGestureRecognizerDelegate {
     contentView.addSubview(rootStack)
     rootStack.pinToSuperview()
 
-    // Pin to a fixed row size. The width clamp prevents a long title from
-    // widening the menu; the height clamp gives every row a consistent 40pt rhythm.
-    NSLayoutConstraint.activate([
-      widthAnchor.constraint(equalToConstant: Layout.menuWidth),
-      heightAnchor.constraint(equalToConstant: 40),
-    ])
+    // Fixed height gives every row a consistent 40pt rhythm.
+    heightAnchor.constraint(equalToConstant: 40).isActive = true
 
     // Constraints
     for glyph in [cancelImageView, chevronImageView, pausePlayImageView] {
@@ -256,7 +247,7 @@ final class ModelItemView: ItemView, NSGestureRecognizerDelegate {
       || !cancelImageView.bounds.contains(cancelImageView.convert(loc, from: nil))
   }
 
-  func refresh() {
+  override func refresh() {
     let isActive = server.isActive(model: model)
     let isLoading = server.isLoading(model: model)
     let status = modelManager.status(for: model)
@@ -408,7 +399,7 @@ final class ModelItemView: ItemView, NSGestureRecognizerDelegate {
 
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
-    cancelImageView.contentTintColor = .tertiaryLabelColor
+    cancelImageView.contentTintColor = Theme.Colors.textSecondary
     chevronImageView.contentTintColor = .tertiaryLabelColor
     pausePlayImageView.contentTintColor = pausePlayTint
   }

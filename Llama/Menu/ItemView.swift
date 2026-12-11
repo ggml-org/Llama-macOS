@@ -17,6 +17,8 @@ class ItemView: NSView {
   var highlightEnabled: Bool { true }
   /// Called whenever the selection highlight changes.
   func highlightDidChange(_ highlighted: Bool) {}
+  /// Override to refresh live content in place without rebuilding the menu.
+  func refresh() {}
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
@@ -43,6 +45,10 @@ class ItemView: NSView {
       trailing: Layout.innerHorizontalPadding,
       bottom: Layout.verticalPadding
     )
+
+    // Pin every menu row to the current menu width so subclasses don't repeat it
+    // and long labels truncate instead of widening the menu.
+    widthAnchor.constraint(equalToConstant: Layout.menuWidth).isActive = true
   }
 
   // MARK: - Highlight handling
@@ -106,12 +112,10 @@ class ItemView: NSView {
   @discardableResult
   func addGesture(
     to view: NSView? = nil,
-    action: Selector,
-    buttonMask: Int = 0x1
+    action: Selector
   ) -> NSClickGestureRecognizer {
     let targetView = view ?? self
     let click = NSClickGestureRecognizer(target: self, action: action)
-    click.buttonMask = buttonMask
     targetView.addGestureRecognizer(click)
     return click
   }

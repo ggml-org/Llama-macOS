@@ -291,6 +291,29 @@ final class MenuController: NSObject, NSMenuDelegate {
     let pageModel = selectedModelId.flatMap { id in managed.first { $0.id == id } }
     if pageModel == nil { selectedModelId = nil }
 
+    // Rows whose tags-hidden title (org prefix + name + params + quant) collides
+    // with another installed model's get their id's leftover tags shown as a
+    // tiebreaker -- e.g. two "gemma-3 4B Q4_0" installs where one is "it" and
+    // one is "it qat". Counted over the full list, not just visible rows, so
+    // titles don't change when the list collapses/expands.
+    let collidingKeys = ModelIdParser.collidingDisplayKeys(in: managed.map(\.id))
+
+    // Size the menu to the installed titles before any views are built (every
+    // row captures Layout.menuWidth at init). Catalog models fit the base width;
+    // org-prefixed ids from power users widen the menu, up to a cap.
+    Layout.fitMenuWidth(
+      toTitles: managed.map { model in
+        Format.modelName(
+          id: model.id,
+          color: Theme.Colors.textPrimary,
+          hasVision: model.hasVisionSupport,
+          hasAudio: model.hasAudioInput,
+          draftHead: model.draftHead,
+          kind: model.kind,
+          showTags: collidingKeys.contains(ModelIdParser.displayKey(model.id))
+        )
+      })
+
     // The server-status header is list chrome, not page chrome: a model page has
     // its own identity header, so skip the global one there.
     if pageModel == nil {
@@ -321,47 +344,17 @@ final class MenuController: NSObject, NSMenuDelegate {
       addFolderWarning(to: menu)
     }
 
-    // `managed` was snapshotted above (needed there to resolve the page model);
-    // the rest of the rebuild reuses it for the installed rows, the Discover
-    // filter, the empty-state decision, and the membership snapshot below.
-    let suggestions = visibleDiscoverSuggestions(managed: managed)
-
-    // Rows whose tags-hidden title (org prefix + name + params + quant) collides
-    // with another installed model's get their id's leftover tags shown as a
-    // tiebreaker -- e.g. two "gemma-3 4B Q4_0" installs where one is "it" and
-    // one is "it qat". Counted over the full list, not just visible rows, so
-    // titles don't change when the list collapses/expands.
-    var keyCounts = [String: Int]()
-    for model in managed {
-      keyCounts[ModelIdParser.displayKey(model.id), default: 0] += 1
-    }
-    let collidingKeys = Set(keyCounts.filter { $0.value > 1 }.keys)
-
-    // Size the menu to the installed titles before any views are built (every
-    // row captures Layout.menuWidth at init). Catalog models fit the base width;
-    // org-prefixed ids from power users widen the menu, up to a cap.
-    Layout.fitMenuWidth(
-      toTitles: managed.map { model in
-        Format.modelName(
-          id: model.id,
-          color: Theme.Colors.textPrimary,
-          hasVision: model.hasVisionSupport,
-          hasAudio: model.hasAudioInput,
-          draftHead: model.draftHead,
-          kind: model.kind,
-          showTags: collidingKeys.contains(ModelIdParser.displayKey(model.id))
-        )
-      })
-
     // A selected model replaces the whole list (header included) with its page,
     // like navigating to a page inside the menu. Resolved above, so a selection
     // whose model has since disappeared already fell back to the list.
     if let pageModel {
-      addModelPage(to: menu, model: pageModel, models: managed)
+      addModelPage(to: menu, model: pageModel, collidingKeys: collidingKeys)
       addFooter(to: menu, separatorHeight: SeparatorView.pageHeight)
       renderedManagedIds = Set(managed.map(\.id))
       return
     }
+
+    let suggestions = visibleDiscoverSuggestions(managed: managed)
 
     // Always render the Installed section — with rows, or the empty placeholder
     // slot when nothing's installed — so it anchors the menu instead of vanishing
@@ -403,14 +396,17 @@ final class MenuController: NSObject, NSMenuDelegate {
     observers.append(observer)
   }
 
-  /// Common case: refresh existing views, optionally rebuilding the menu first.
+  /// Common case: rebuild the menu (which refreshes every new row on init) and
+  /// update the status icon, or just refresh existing rows in place.
   private func observe(_ name: Notification.Name, rebuildMenu: Bool = false) {
     observe(name) { [weak self] in
       guard let self else { return }
       if rebuildMenu {
         self.rebuildMenuIfPossible()
+        self.updateStatusIcon()
+      } else {
+        self.refresh()
       }
-      self.refresh()
     }
   }
 
@@ -423,8 +419,10 @@ final class MenuController: NSObject, NSMenuDelegate {
       guard let self else { return }
       if self.selectedModelId != nil {
         self.rebuildMenuIfPossible()
+        self.updateStatusIcon()
+      } else {
+        self.refresh()
       }
-      self.refresh()
     }
 
     // CLI install state changed (setting up… / failed) - rebuild to show/hide
@@ -439,8 +437,10 @@ final class MenuController: NSObject, NSMenuDelegate {
       let currentIds = Set(self.modelManager.managedModels.map(\.id))
       if currentIds != self.renderedManagedIds {
         self.rebuildMenuIfPossible()
+        self.updateStatusIcon()
+      } else {
+        self.refresh()
       }
-      self.refresh()
     }
 
     // Model downloaded or deleted - rebuild the installed-models section
@@ -472,15 +472,7 @@ final class MenuController: NSObject, NSMenuDelegate {
 
     guard let menu = statusItem.menu else { return }
     for item in menu.items {
-      if let view = item.view as? HeaderView {
-        view.refresh()
-      } else if let view = item.view as? ModelItemView {
-        view.refresh()
-      } else if let view = item.view as? ModelPageHeaderView {
-        view.refresh()
-      } else if let view = item.view as? UpdateProgressItemView {
-        view.refresh()
-      }
+      (item.view as? ItemView)?.refresh()
     }
   }
 
@@ -495,9 +487,7 @@ final class MenuController: NSObject, NSMenuDelegate {
       onQuit: { [weak self] in self?.quitApp() }
     )
 
-    let item = NSMenuItem.viewItem(with: footerView)
-    item.isEnabled = true
-    menu.addItem(item)
+    menu.addItem(NSMenuItem.viewItem(with: footerView))
   }
 
   private func quitApp() {
@@ -640,7 +630,7 @@ final class MenuController: NSObject, NSMenuDelegate {
 
   /// Replaces the list body with one model's page. A static header establishes
   /// identity and exposes page-level actions; settings below use the full width.
-  private func addModelPage(to menu: NSMenu, model: Model, models: [Model]) {
+  private func addModelPage(to menu: NSMenu, model: Model, collidingKeys: Set<String>) {
     let back = TextItemView(text: "Models", style: .back) { [weak self] in
       self?.selectedModelId = nil
       self?.rebuildMenuIfPossible()
@@ -650,8 +640,7 @@ final class MenuController: NSObject, NSMenuDelegate {
     // belongs to. Whitespace does the grouping.
     menu.addItem(NSMenuItem.viewItem(with: back, minHeight: 28))
 
-    let displayKey = ModelIdParser.displayKey(model.id)
-    let showTags = models.filter { ModelIdParser.displayKey($0.id) == displayKey }.count > 1
+    let showTags = collidingKeys.contains(ModelIdParser.displayKey(model.id))
     let header = ModelPageHeaderView(
       model: model,
       server: server,
@@ -717,26 +706,26 @@ final class MenuController: NSObject, NSMenuDelegate {
     // blog post walks through a `/v1/systemone` request and response, and the
     // server README documents `/v1/embeddings`.
     if let howToUrl = Self.howToUseUrl(for: model.kind) {
-      let howToRow = ActionItemView(title: "How to use", symbol: "book") {}
-      howToRow.onAction = { [weak howToRow] in
-        howToRow?.openInBrowser(howToUrl)
-      }
-      menu.addItem(NSMenuItem.viewItem(with: howToRow))
+      menu.addItem(NSMenuItem.viewItem(with: ActionItemView(
+        title: "How to use", symbol: "book"
+      ) { row in
+        row.openInBrowser(howToUrl)
+      }))
     } else {
-      let chatRow = ActionItemView(title: "Chat with model", symbol: "bubble.left") {}
-      chatRow.onAction = { [weak chatRow] in
+      menu.addItem(NSMenuItem.viewItem(with: ActionItemView(
+        title: "Chat with model", symbol: "bubble.left"
+      ) { row in
         // Opened through the row so the menu dismisses with the navigation.
         guard let url = LlamaServer.webuiUrl(modelId: model.id) else { return }
-        chatRow?.openChat(url)
-      }
-      menu.addItem(NSMenuItem.viewItem(with: chatRow))
+        row.openChat(url)
+      }))
     }
-    let copyRow = ActionItemView(title: "Copy model ID", symbol: "doc.on.doc") {}
-    copyRow.onAction = { [weak copyRow] in
+    menu.addItem(NSMenuItem.viewItem(with: ActionItemView(
+      title: "Copy model ID", symbol: "doc.on.doc"
+    ) { row in
       Clipboard.copy(model.id)
-      copyRow?.flashConfirmation()
-    }
-    menu.addItem(NSMenuItem.viewItem(with: copyRow))
+      row.flashConfirmation()
+    }))
     // Braces rather than sliders: sliders read as "adjust settings", and with
     // a context-length picker right above, that invites reading this row as
     // model settings. Braces say code, and say it at the same visual weight
@@ -753,14 +742,14 @@ final class MenuController: NSObject, NSMenuDelegate {
     // lesson, since the builder exists to answer the questions the bare curl
     // left you with (how do I turn thinking off, add a schema, send an image).
     if model.kind == .chat {
-      let builderRow = ActionItemView(title: "Build an API request", symbol: "curlybraces") {}
-      builderRow.onAction = { [weak builderRow] in
+      menu.addItem(NSMenuItem.viewItem(with: ActionItemView(
+        title: "Build an API request", symbol: "curlybraces"
+      ) { row in
         // Opened through the row so the menu dismisses with the navigation --
         // same as Chat with model above.
         guard let url = RequestBuilder.stagePage(modelId: model.id) else { return }
-        builderRow?.openInBrowser(url)
-      }
-      menu.addItem(NSMenuItem.viewItem(with: builderRow))
+        row.openInBrowser(url)
+      }))
     }
     // The names this model answers to over the API, next to the row about
     // using it from code. Only when it has any: a row on every page inviting
@@ -779,12 +768,12 @@ final class MenuController: NSObject, NSMenuDelegate {
     // The HF model card is where the id pays off -- license, description, the
     // org's other quants. Every managed model is HF-backed, so the id maps
     // straight to a repo URL.
-    let hfRow = ActionItemView(title: "View on Hugging Face", symbol: "arrow.up.right") {}
-    hfRow.onAction = { [weak hfRow] in
+    menu.addItem(NSMenuItem.viewItem(with: ActionItemView(
+      title: "View on Hugging Face", symbol: "arrow.up.right"
+    ) { row in
       guard let url = URL(string: "https://huggingface.co/\(model.idBase)") else { return }
-      hfRow?.openInBrowser(url)
-    }
-    menu.addItem(NSMenuItem.viewItem(with: hfRow))
+      row.openInBrowser(url)
+    }))
     // Pin keeps a model at the top of the installed list. Like
     // Load/Unload, one row whose title says what clicking it will do. The page
     // rebuilds in place, so the row flips right away and the menu stays open.

@@ -112,6 +112,19 @@ extension Theme {
     makeLabel(text, font: Fonts.secondary, color: Colors.textSecondary)
   }
 
+  // Creates a multi-line word-wrapping tertiary label constrained to the menu's
+  // content width (used for banners, warnings, and descriptions).
+  static func wrappingLabel(_ text: String = "") -> NSTextField {
+    let label = tertiaryLabel(text)
+    label.cell?.wraps = true
+    label.cell?.isScrollable = false
+    label.usesSingleLineMode = false
+    label.maximumNumberOfLines = 0
+    label.lineBreakMode = .byWordWrapping
+    label.preferredMaxLayoutWidth = Layout.contentWidth
+    return label
+  }
+
   // Internal helper -- creates a non-editable, non-selectable label with specified styling
   private static func makeLabel(_ text: String, font: NSFont, color: NSColor) -> NSTextField {
     let label = NSTextField(labelWithString: text)

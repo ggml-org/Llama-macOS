@@ -239,10 +239,6 @@ final class ExpandedModelDetailsView: ItemView {
     } else {
       mainStack.pinToSuperview(top: 4, leading: 0, trailing: 0, bottom: 6)
     }
-
-    // Pin to the standard menu width so a long label (e.g. the "Could not estimate
-    // memory" fallback) can't widen the whole menu beyond what model rows use.
-    widthAnchor.constraint(equalToConstant: Layout.menuWidth).isActive = true
   }
 
   // MARK: - Tier Picker

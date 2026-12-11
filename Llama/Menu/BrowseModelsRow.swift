@@ -51,24 +51,17 @@ final class BrowseModelsRow: ItemView {
     action.setContentHuggingPriority(.required, for: .horizontal)
     action.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-    let spacer = NSView()
-    spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-    spacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
-    let stack = NSStackView(views: [leading, spacer, action])
+    let stack = NSStackView(views: [leading, .flexibleSpacer(), action])
     stack.orientation = .horizontal
     stack.alignment = .centerY
     stack.spacing = 6
     contentView.addSubview(stack)
     stack.pinToSuperview()
 
-    // Same fixed width and height as the model rows above (ModelItemView /
+    // Same fixed height as the model rows above (ModelItemView /
     // CatalogItemView), so this row's hover highlight and vertical rhythm line up
     // with them instead of sitting a few points shorter.
-    NSLayoutConstraint.activate([
-      widthAnchor.constraint(equalToConstant: Layout.menuWidth),
-      heightAnchor.constraint(equalToConstant: 40),
-    ])
+    heightAnchor.constraint(equalToConstant: 40).isActive = true
 
     addGesture(action: #selector(openBrowse))
   }

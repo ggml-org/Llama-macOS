@@ -64,9 +64,6 @@ final class HeaderView: ItemView {
   override var highlightEnabled: Bool { false }
 
   private func setup() {
-    widthAnchor.constraint(equalToConstant: Layout.menuWidth).isActive = true
-
-
     // A long bind error ("Port 9931 is in use by ...") can outrun the row; the
     // tooltip keeps the full text reachable.
     statusLabel.maximumNumberOfLines = 1
@@ -164,7 +161,7 @@ final class HeaderView: ItemView {
     mainStack.pinToSuperview()
   }
 
-  func refresh() {
+  override func refresh() {
     // A hard server error (e.g. the port is held by another app) means there's
     // no working URL to show -- the error takes the status line, and the
     // address row collapses to the retry, since showing an endpoint would

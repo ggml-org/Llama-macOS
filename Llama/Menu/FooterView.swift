@@ -30,11 +30,8 @@ final class FooterView: ItemView {
 
   override var highlightEnabled: Bool { false }
 
-  override var intrinsicContentSize: NSSize {
-    NSSize(width: Layout.menuWidth, height: 28)
-  }
-
   private func setup() {
+    heightAnchor.constraint(equalToConstant: 28).isActive = true
     // Version label -- a plain label (not an NSButton) so its text starts at the
     // exact content edge; a borderless button's cell adds a ~2px inset that left
     // it looking misaligned against the header and model rows. Clickable via a

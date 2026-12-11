@@ -72,14 +72,13 @@ final class ModelPageHeaderView: ItemView {
     // there pushed the title down, away from what it heads.
     row.pinToSuperview(top: 0, leading: 0, trailing: 0, bottom: 4)
 
-    widthAnchor.constraint(equalToConstant: Layout.menuWidth).isActive = true
     titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
   }
 
   /// Updates the status dot to the model's live server state: green while
   /// running, dimmed while loading, hidden when idle (the absence of a dot is
   /// the "not loaded" signal).
-  func refresh() {
+  override func refresh() {
     let isActive = server.isActive(model: model)
     let isLoading = server.isLoading(model: model)
     statusDot.isHidden = !isActive && !isLoading

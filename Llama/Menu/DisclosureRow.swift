@@ -28,8 +28,6 @@ final class DisclosureRow: ItemView {
     contentView.addSubview(stack)
     stack.pinToSuperview()
 
-    widthAnchor.constraint(equalToConstant: Layout.menuWidth).isActive = true
-
     addGesture(action: #selector(didClick))
   }
 

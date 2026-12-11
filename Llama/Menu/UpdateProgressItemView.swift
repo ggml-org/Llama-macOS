@@ -45,10 +45,7 @@ final class UpdateProgressItemView: ItemView {
     contentView.addSubview(stack)
     stack.pinToSuperview()
 
-    NSLayoutConstraint.activate([
-      widthAnchor.constraint(equalToConstant: Layout.menuWidth),
-      heightAnchor.constraint(equalToConstant: 28),
-    ])
+    heightAnchor.constraint(equalToConstant: 28).isActive = true
 
     addGesture(action: #selector(didClick))
     refresh()
@@ -67,7 +64,7 @@ final class UpdateProgressItemView: ItemView {
   /// `MenuController.refresh`). The page rebuilds once the update finishes or
   /// is cancelled, which drops this row, so only the two in-flight states need
   /// drawing here.
-  func refresh() {
+  override func refresh() {
     let paused: Bool
     let bytes: Int64
     let total: Int64

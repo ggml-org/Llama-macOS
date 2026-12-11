@@ -87,11 +87,7 @@ final class CatalogItemView: ItemView {
     leading.alignment = .centerY
     leading.spacing = 6
 
-    let spacer = NSView()
-    spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-    spacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
-    let rootStack = NSStackView(views: [leading, spacer, installImageView])
+    let rootStack = NSStackView(views: [leading, .flexibleSpacer(), installImageView])
     rootStack.orientation = .horizontal
     rootStack.alignment = .centerY
     rootStack.spacing = 6
@@ -99,10 +95,7 @@ final class CatalogItemView: ItemView {
     contentView.addSubview(rootStack)
     rootStack.pinToSuperview()
 
-    NSLayoutConstraint.activate([
-      widthAnchor.constraint(equalToConstant: Layout.menuWidth),
-      heightAnchor.constraint(equalToConstant: 40),
-    ])
+    heightAnchor.constraint(equalToConstant: 40).isActive = true
     Layout.constrainToIconSize(installImageView)
     installImageView.setContentHuggingPriority(.required, for: .horizontal)
     installImageView.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -124,9 +117,4 @@ final class CatalogItemView: ItemView {
   }
 
   @objc private func didClickInstall() { onInstall(suggestion) }
-
-  override func viewDidChangeEffectiveAppearance() {
-    super.viewDidChangeEffectiveAppearance()
-    installImageView.contentTintColor = .tertiaryLabelColor
-  }
 }

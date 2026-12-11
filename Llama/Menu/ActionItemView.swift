@@ -6,9 +6,7 @@ import AppKit
 /// and gray out whenever the app isn't frontmost (menu bar apps usually
 /// aren't).
 final class ActionItemView: ItemView {
-  /// Settable so a row's action can reference the row itself (e.g. Copy model
-  /// ID flashing its own confirmation) without a retain cycle at init.
-  var onAction: () -> Void
+  private let onAction: (ActionItemView) -> Void
   private let iconView = NSImageView()
   private let symbol: String
   private let label: NSTextField
@@ -44,7 +42,7 @@ final class ActionItemView: ItemView {
     iconSize: CGFloat = 12,
     detail: String? = nil,
     confirmTitle: String? = nil,
-    onAction: @escaping () -> Void
+    onAction: @escaping (ActionItemView) -> Void
   ) {
     self.onAction = onAction
     self.symbol = symbol
@@ -77,19 +75,29 @@ final class ActionItemView: ItemView {
     // edge -- context for the action, not part of its label.
     if let detail {
       stack.addArrangedSubview(.flexibleSpacer())
-      let detailLabel = Theme.secondaryLabel(detail)
-      detailLabel.textColor = Theme.Colors.textSecondary
-      stack.addArrangedSubview(detailLabel)
+      stack.addArrangedSubview(Theme.tertiaryLabel(detail))
     }
     contentView.addSubview(stack)
     stack.pinToSuperview()
 
-    NSLayoutConstraint.activate([
-      widthAnchor.constraint(equalToConstant: Layout.menuWidth),
-      heightAnchor.constraint(equalToConstant: 28),
-    ])
+    heightAnchor.constraint(equalToConstant: 28).isActive = true
 
     addGesture(action: #selector(didClick))
+  }
+
+  convenience init(
+    title: String,
+    symbol: String,
+    iconColor: NSColor = Theme.Colors.modelIconTint,
+    iconSize: CGFloat = 12,
+    detail: String? = nil,
+    confirmTitle: String? = nil,
+    onAction: @escaping () -> Void
+  ) {
+    self.init(
+      title: title, symbol: symbol, iconColor: iconColor, iconSize: iconSize,
+      detail: detail, confirmTitle: confirmTitle
+    ) { _ in onAction() }
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -97,24 +105,24 @@ final class ActionItemView: ItemView {
   /// Briefly swaps the glyph for a checkmark to confirm the action landed
   /// (used by Copy model ID). Restores the original symbol after a beat.
   func flashConfirmation() {
-    Theme.configure(iconView, symbol: "checkmark", color: Theme.Colors.modelIconTint, pointSize: 12)
+    Theme.configure(iconView, symbol: "checkmark", color: iconColor, pointSize: iconSize)
     DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
       guard let self else { return }
       Theme.configure(
-        self.iconView, symbol: self.symbol, color: Theme.Colors.modelIconTint, pointSize: 12)
+        self.iconView, symbol: self.symbol, color: self.iconColor, pointSize: self.iconSize)
     }
   }
 
   @objc private func didClick() {
     // No inline confirmation configured -- fire straight away.
     guard let confirmTitle else {
-      onAction()
+      onAction(self)
       return
     }
     // First click arms; second (confirming) click within the window fires.
     if isArmed {
       disarm()
-      onAction()
+      onAction(self)
     } else {
       arm(with: confirmTitle)
     }

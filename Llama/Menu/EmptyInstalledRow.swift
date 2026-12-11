@@ -29,10 +29,7 @@ final class EmptyInstalledRow: ItemView {
     ])
 
     // Same footprint as a model row (ModelItemView / CatalogItemView).
-    NSLayoutConstraint.activate([
-      widthAnchor.constraint(equalToConstant: Layout.menuWidth),
-      heightAnchor.constraint(equalToConstant: 40),
-    ])
+    heightAnchor.constraint(equalToConstant: 40).isActive = true
 
     outline.fillColor = nil
     outline.lineWidth = 1

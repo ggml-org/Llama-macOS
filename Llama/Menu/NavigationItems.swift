@@ -24,20 +24,13 @@ final class TextItemView: ItemView {
     // Configure label and icon based on style
     switch style {
     case .back:
-      self.label = Theme.secondaryLabel()
-      self.label.textColor = Theme.Colors.textSecondary
+      self.label = Theme.tertiaryLabel()
       let icon = NSImageView()
       Theme.configure(icon, symbol: "arrow.left", color: Theme.Colors.textSecondary, pointSize: 10)
       self.iconView = icon
 
     case .description:
-      self.label = Theme.tertiaryLabel()
-      self.label.cell?.wraps = true
-      self.label.cell?.isScrollable = false
-      self.label.usesSingleLineMode = false
-      self.label.maximumNumberOfLines = 0
-      self.label.lineBreakMode = .byWordWrapping
-      self.label.preferredMaxLayoutWidth = Layout.contentWidth
+      self.label = Theme.wrappingLabel()
       self.iconView = nil
     }
 
