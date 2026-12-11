@@ -33,11 +33,15 @@ enum ModalPresentation {
     /// suppression around the entire presentation. An alert needing more than an
     /// OK button can use `run(_:)`, but has to build the alert inside it.
     ///
-    /// Activation is left to the caller: an accessory (menu-bar) app has to
-    /// `NSApp.activate` to foreground the alert, but not every caller wants to
-    /// pull the app forward.
+    /// Pass `activate: true` when presenting from a background flow in accessory
+    /// (menu-bar) mode so the alert comes to the front of other apps' windows.
     @MainActor
-    static func showAlert(style: NSAlert.Style, title: String, body: String? = nil) {
+    static func showAlert(
+        style: NSAlert.Style, title: String, body: String? = nil, activate: Bool = false
+    ) {
+        if activate {
+            NSApp.activate(ignoringOtherApps: true)
+        }
         run {
             let alert = NSAlert()
             alert.alertStyle = style

@@ -186,7 +186,7 @@ class LlamaServer {
   var modelStatuses: [String: ModelLoadState] = [:] {
     didSet {
       guard modelStatuses != oldValue else { return }
-      NotificationCenter.default.post(name: .LBModelStatusDidChange, object: self)
+      NotificationCenter.default.post(name: .LBServerStateDidChange, object: self)
     }
   }
   /// The IDs of the currently active models, derived from `modelStatuses`.

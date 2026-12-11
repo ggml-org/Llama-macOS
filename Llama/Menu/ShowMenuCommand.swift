@@ -14,11 +14,10 @@ import Cocoa
 /// the sender times out). Closing it is an Escape key press.
 class ShowMenuCommand: NSScriptCommand {
   override func performDefaultImplementation() -> Any? {
-    // Goes through the same notification the global-input panel uses, which
-    // lands in `MenuController.openMenu()` -- the one safe way to open the menu
-    // from code (see there for why).
+    // Goes through `MenuController.openMenu()` -- the one safe way to open the
+    // menu from code (see there for why).
     DispatchQueue.main.async {
-      NotificationCenter.default.post(name: .LBOpenMenu, object: nil)
+      MenuController.shared?.openMenu()
     }
     return nil
   }

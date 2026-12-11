@@ -16,22 +16,15 @@ final class GlobalInputController {
   private let logger = Logger(subsystem: Logging.subsystem, category: "GlobalInput")
   private var hotkey: GlobalHotkey?
   private var panel: CapturePanel?
-  private var shortcutObserver: NSObjectProtocol?
 
   func start() {
     registerHotkey()
-    // Re-register live when the shortcut is changed in Settings.
-    shortcutObserver = NotificationCenter.default.addObserver(
-      forName: .LBGlobalInputShortcutDidChange, object: nil, queue: .main
-    ) { [weak self] _ in
-      MainActor.assumeIsolated { self?.registerHotkey() }
-    }
   }
 
   /// (Re)register the hotkey from the current setting. Registration can fail
   /// if the combo is already claimed by another app; log and continue (the
   /// feature is just inert rather than crashing the app).
-  private func registerHotkey() {
+  func registerHotkey() {
     // Drop the old registration first so a re-record of the same combo can't
     // collide with our own still-live hotkey.
     hotkey = nil
@@ -182,7 +175,7 @@ final class GlobalInputController {
     // browsing) rather than firing a send that can only fail.
     guard let model else {
       logger.info("Capture with no models installed -- routing to onboarding")
-      NotificationCenter.default.post(name: .LBOpenMenu, object: nil)
+      MenuController.shared?.openMenu()
       return
     }
 

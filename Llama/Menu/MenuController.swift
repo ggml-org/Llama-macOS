@@ -5,6 +5,9 @@ import Foundation
 /// Breaks menu construction into section helpers so each concern stays focused.
 @MainActor
 final class MenuController: NSObject, NSMenuDelegate {
+  /// The live status-bar menu controller, set when `AppDelegate` creates it at launch.
+  static private(set) var shared: MenuController?
+
   private let statusItem: NSStatusItem
   private let modelManager = ModelManager.shared
   private let server = LlamaServer.shared
@@ -72,6 +75,7 @@ final class MenuController: NSObject, NSMenuDelegate {
     self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     self.checkForUpdates = checkForUpdates
     super.init()
+    Self.shared = self
 
     configureStatusItem()
     setupObservers()
@@ -388,12 +392,12 @@ final class MenuController: NSObject, NSMenuDelegate {
   }
 
   /// Registers a main-queue notification observer whose token is cleaned up in deinit.
-  private func observe(_ name: Notification.Name, handler: @escaping (Notification) -> Void) {
+  private func observe(_ name: Notification.Name, handler: @escaping () -> Void) {
     let observer = NotificationCenter.default.addObserver(
       forName: name, object: nil, queue: .main
-    ) { note in
+    ) { _ in
       MainActor.assumeIsolated {
-        handler(note)
+        handler()
       }
     }
     observers.append(observer)
@@ -401,7 +405,7 @@ final class MenuController: NSObject, NSMenuDelegate {
 
   /// Common case: refresh existing views, optionally rebuilding the menu first.
   private func observe(_ name: Notification.Name, rebuildMenu: Bool = false) {
-    observe(name) { [weak self] _ in
+    observe(name) { [weak self] in
       guard let self else { return }
       if rebuildMenu {
         self.rebuildMenuIfPossible()
@@ -412,10 +416,10 @@ final class MenuController: NSObject, NSMenuDelegate {
 
   // Observe server and download changes while the menu is open.
   private func setupObservers() {
-    // Server started/stopped - update icon and views. While a model page is
-    // open, rebuild instead: its Load/Unload row follows that model's state,
-    // and a plain refresh can't swap rows.
-    observe(.LBServerStateDidChange) { [weak self] _ in
+    // Server state or loaded model statuses changed - update icon and views.
+    // While a model page is open, rebuild instead: its Load/Unload row follows
+    // that model's state, and a plain refresh can't swap rows.
+    observe(.LBServerStateDidChange) { [weak self] in
       guard let self else { return }
       if self.selectedModelId != nil {
         self.rebuildMenuIfPossible()
@@ -427,21 +431,10 @@ final class MenuController: NSObject, NSMenuDelegate {
     // the setup banner.
     observe(.LBCLIInstallStateDidChange, rebuildMenu: true)
 
-    // Models load/unload inside the running server, without changing its state.
-    // Rebuild an open model page so its Load/Unload row follows those
-    // transitions; refreshing existing views alone cannot swap the action.
-    observe(.LBModelStatusDidChange) { [weak self] _ in
-      guard let self else { return }
-      if self.selectedModelId != nil {
-        self.rebuildMenuIfPossible()
-      }
-      self.refresh()
-    }
-
     // Download state changed. A plain progress tick only refreshes existing
     // rows; a membership change (download started/stopped — e.g. from Discover)
     // rebuilds so the row appears or disappears without reopening the menu.
-    observe(.LBModelDownloadsDidChange) { [weak self] _ in
+    observe(.LBModelDownloadsDidChange) { [weak self] in
       guard let self else { return }
       let currentIds = Set(self.modelManager.managedModels.map(\.id))
       if currentIds != self.renderedManagedIds {
@@ -456,26 +449,9 @@ final class MenuController: NSObject, NSMenuDelegate {
     // User settings changed - rebuild menu
     observe(.LBUserSettingsDidChange, rebuildMenu: true)
 
-    // A background flow (e.g. DeeplinkHandler) wants to surface a hint bubble.
-    observe(.LBShowMenuHint) { [weak self] note in
-      guard let msg = note.userInfo?["message"] as? String else { return }
-      self?.showHint(msg)
-    }
-
-    // A background flow wants the menu open (e.g. the global-input panel routing
-    // to onboarding when no models are installed).
-    observe(.LBOpenMenu) { [weak self] _ in
-      self?.openMenu()
-    }
-
-    // Download failed - show alert
-    observe(.LBModelDownloadDidFail) { [weak self] note in
-      self?.handleDownloadFailure(notification: note)
-    }
-
     // Download finished - flag it with a checkmark badge (unless the user is
     // already watching the open menu, in which case they've seen it live).
-    observe(.LBModelDownloadDidComplete) { [weak self] _ in
+    observe(.LBModelDownloadDidComplete) { [weak self] in
       guard let self, !self.isMenuOpen else { return }
       self.hasUnseenCompletion = true
       self.updateStatusIcon()
@@ -489,21 +465,6 @@ final class MenuController: NSObject, NSMenuDelegate {
     for observer in observers {
       NotificationCenter.default.removeObserver(observer)
     }
-  }
-
-  private func handleDownloadFailure(notification: Notification) {
-    guard let userInfo = notification.userInfo,
-      let model = userInfo["model"] as? Model,
-      let error = userInfo["error"] as? String
-    else { return }
-
-    // Activate the app to ensure the modal alert appears in front of other windows
-    NSApp.activate(ignoringOtherApps: true)
-
-    ModalPresentation.showAlert(
-      style: .warning,
-      title: "Download Failed",
-      body: "Could not download \(model.displayName).\n\n\(error)")
   }
 
   private func refresh() {

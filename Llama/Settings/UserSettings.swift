@@ -162,9 +162,8 @@ enum UserSettings {
   /// shortcut is set -- the default. We ship no default combo on purpose: any
   /// choice would silently claim a system-wide key from whatever the user
   /// already has bound to it. Stored as a `[keyCode, modifiers]` dict of the
-  /// same Carbon values `GlobalHotkey.Combo` carries. The setter posts
-  /// `LBGlobalInputShortcutDidChange` so the controller re-registers the
-  /// hotkey immediately -- no relaunch needed.
+  /// same Carbon values `GlobalHotkey.Combo` carries. The setter re-registers
+  /// the hotkey on `GlobalInputController` immediately -- no relaunch needed.
   static var globalInputShortcut: GlobalHotkey.Combo? {
     get {
       guard let dict = defaults.dictionary(forKey: Keys.globalInputShortcut),
@@ -182,7 +181,9 @@ enum UserSettings {
       } else {
         defaults.removeObject(forKey: Keys.globalInputShortcut)
       }
-      NotificationCenter.default.post(name: .LBGlobalInputShortcutDidChange, object: nil)
+      Task { @MainActor in
+        GlobalInputController.shared.registerHotkey()
+      }
     }
   }
 

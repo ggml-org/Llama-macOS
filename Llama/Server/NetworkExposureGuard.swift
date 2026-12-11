@@ -83,9 +83,7 @@ final class NetworkExposureGuard {
       waitingForTailscale = false
       logger.notice("Tailscale holds a different address -- turning network access off")
       UserSettings.setNetworkAccess(.off)
-      NotificationCenter.default.post(
-        name: .LBShowMenuHint, object: nil,
-        userInfo: ["message": "Network access turned off — Tailscale changed"])
+      MenuController.shared?.showHint("Network access turned off — Tailscale changed")
     }
   }
 
@@ -115,8 +113,6 @@ final class NetworkExposureGuard {
 
     logger.notice("joined a different network -- turning network access off")
     UserSettings.setNetworkAccess(.off)
-    NotificationCenter.default.post(
-      name: .LBShowMenuHint, object: nil,
-      userInfo: ["message": "Network access turned off — new network"])
+    MenuController.shared?.showHint("Network access turned off — new network")
   }
 }

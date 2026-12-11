@@ -1018,17 +1018,17 @@ class ModelManager: NSObject, URLSessionDataDelegate {
   }
 
   /// Single failure-reporting path: tears down the download (keeping partials so
-  /// the row resurfaces as paused where possible) and posts the failure alert.
+  /// the row resurfaces as paused where possible) and surfaces the failure alert.
   /// Used both by start-time failures here and by the transfer engine's
   /// delegate-queue failure handler (via a main-actor hop).
   func failDownload(model: Model, reason: String) {
     logger.error("Model download failed (\(reason)) for model: \(model.displayName)")
     tearDownActiveDownload(modelId: model.id, outcome: .pause(resumeOnReconnect: false))
-    NotificationCenter.default.post(
-      name: .LBModelDownloadDidFail,
-      object: self,
-      userInfo: ["model": model, "error": reason]
-    )
+    ModalPresentation.showAlert(
+      style: .warning,
+      title: "Download Failed",
+      body: "Could not download \(model.displayName).\n\n\(reason)",
+      activate: true)
   }
 
   /// Recomputes the aggregate progress for a model from its per-file writer state.
