@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import os.log
 
 /// The API request builder: a page that composes a request against the local

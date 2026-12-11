@@ -70,14 +70,6 @@ enum Layout {
 }
 
 extension NSView {
-  /// Creates a fixed-width spacer view for use in stack views.
-  static func spacer(width: CGFloat) -> NSView {
-    let view = NSView()
-    view.translatesAutoresizingMaskIntoConstraints = false
-    view.widthAnchor.constraint(equalToConstant: width).isActive = true
-    return view
-  }
-
   /// Creates a flexible spacer that expands to fill available space.
   static func flexibleSpacer() -> NSView {
     let view = NSView()

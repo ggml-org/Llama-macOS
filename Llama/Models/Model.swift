@@ -126,26 +126,12 @@ struct Model: Identifiable, Codable {
   /// llama-server's own cache-scan naming; row-length concerns are handled by
   /// the display layer (`ModelIdParser`), not the id.
   static func makeId(org: String, repo: String, tag: String) -> String {
-    "\(idBase(org: org, repo: repo)):\(tag)"
+    "\(org)/\(repo):\(tag)"
   }
 
   /// `makeId` for a combined `{org}/{repo}` string, as deeplinks carry it.
   static func makeId(orgSlashRepo: String, tag: String) -> String {
-    "\(idBase(orgSlashRepo: orgSlashRepo)):\(tag)"
-  }
-
-  /// The pre-colon portion of the id for a given org/repo. Lets callers that
-  /// hold a catalog repo string (`{org}/{repo}`) match against installed model
-  /// ids regardless of quant — e.g. the Discover section hiding suggestions
-  /// whose repo is already installed.
-  static func idBase(org: String, repo: String) -> String {
-    "\(org)/\(repo)"
-  }
-
-  /// `idBase` for a combined `{org}/{repo}` string, as catalog suggestions
-  /// carry it. The id base is the repo string verbatim.
-  static func idBase(orgSlashRepo: String) -> String {
-    orgSlashRepo
+    "\(orgSlashRepo):\(tag)"
   }
 
   /// The pre-colon portion of this model's id (e.g.

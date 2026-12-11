@@ -74,7 +74,7 @@ struct GGUFMetadata {
   /// rather than generating text. llama.cpp keys this off
   /// `<arch>.decision.type` (`common.cpp`), so we do too: present means a
   /// decision model, whatever its value. Suffix-matched like the keys above.
-  var isDecisionModel: Bool {
+  private var isDecisionModel: Bool {
     value(forKeySuffix: ".decision.type") != nil
   }
 
@@ -90,7 +90,7 @@ struct GGUFMetadata {
   /// how llama.cpp pools token states into one vector (`llama_pooling_type`:
   /// 1 mean, 2 cls, 3 last). Chat models don't carry the key. 4 (rank) marks a
   /// reranker, which scores pairs rather than embedding, so it isn't counted.
-  var isEmbeddingModel: Bool {
+  private var isEmbeddingModel: Bool {
     (1...3).contains(int(forKeySuffix: ".pooling_type") ?? 0)
   }
 
@@ -147,6 +147,16 @@ struct GGUFMetadata {
     case uint32 = 4, int32 = 5, float32 = 6, bool = 7
     case string = 8, array = 9
     case uint64 = 10, int64 = 11, float64 = 12
+
+    var fixedByteSize: Int? {
+      switch self {
+      case .uint8, .int8, .bool: 1
+      case .uint16, .int16: 2
+      case .uint32, .int32, .float32: 4
+      case .uint64, .int64, .float64: 8
+      case .string, .array: nil
+      }
+    }
   }
 
   /// Walks the KV section once, keeping every key and its scalar value. Nil
@@ -241,24 +251,20 @@ struct GGUFMetadata {
         // Read it all either way, so the cursor stays aligned on a value
         // that doesn't fit `Int`.
         return (readInt() as UInt64?).map { Int(exactly: $0).map(Value.int) ?? .other }
-      default:
-        return readIntValue(of: type).map(Value.int)
-      }
-    }
-
-    /// Reads a numeric value of `type` as Int; nil for non-numeric types.
-    mutating func readIntValue(of type: ValueType) -> Int? {
-      switch type {
-      case .uint8: return (readInt() as UInt8?).map(Int.init)
-      case .int8: return (readInt() as Int8?).map(Int.init)
-      case .uint16: return (readInt() as UInt16?).map(Int.init)
-      case .int16: return (readInt() as Int16?).map(Int.init)
-      case .uint32: return (readInt() as UInt32?).map(Int.init)
-      case .int32: return (readInt() as Int32?).map(Int.init)
-      case .bool: return (readInt() as UInt8?).map(Int.init)
-      case .uint64: return (readInt() as UInt64?).flatMap { Int(exactly: $0) }
-      case .int64: return (readInt() as Int64?).flatMap { Int(exactly: $0) }
-      case .float32, .float64, .string, .array: return nil
+      case .uint8:
+        return (readInt() as UInt8?).map { .int(Int($0)) }
+      case .int8:
+        return (readInt() as Int8?).map { .int(Int($0)) }
+      case .uint16:
+        return (readInt() as UInt16?).map { .int(Int($0)) }
+      case .int16:
+        return (readInt() as Int16?).map { .int(Int($0)) }
+      case .uint32:
+        return (readInt() as UInt32?).map { .int(Int($0)) }
+      case .int32:
+        return (readInt() as Int32?).map { .int(Int($0)) }
+      case .int64:
+        return (readInt() as Int64?).flatMap { Int(exactly: $0) }.map(Value.int)
       }
     }
 
@@ -267,11 +273,10 @@ struct GGUFMetadata {
     /// (the tokenizer vocab is a ~250k-string array, so this loop is the
     /// hot path -- each element is just a length read + seek).
     mutating func skipValue(of type: ValueType) -> Bool {
+      if let byteSize = type.fixedByteSize {
+        return skip(byteSize)
+      }
       switch type {
-      case .uint8, .int8, .bool: return skip(1)
-      case .uint16, .int16: return skip(2)
-      case .uint32, .int32, .float32: return skip(4)
-      case .uint64, .int64, .float64: return skip(8)
       case .string:
         guard let length: UInt64 = readInt(), length < UInt64(data.count) else { return false }
         return skip(Int(length))
@@ -281,17 +286,15 @@ struct GGUFMetadata {
           let count: UInt64 = readInt(), count < UInt64(data.count)
         else { return false }
         // Fixed-size elements skip in one hop; strings/nested arrays iterate.
-        switch elemType {
-        case .uint8, .int8, .bool: return skip(Int(count))
-        case .uint16, .int16: return skip(Int(count) * 2)
-        case .uint32, .int32, .float32: return skip(Int(count) * 4)
-        case .uint64, .int64, .float64: return skip(Int(count) * 8)
-        case .string, .array:
-          for _ in 0..<count {
-            guard skipValue(of: elemType) else { return false }
-          }
-          return true
+        if let elemSize = elemType.fixedByteSize {
+          return skip(Int(count) * elemSize)
         }
+        for _ in 0..<count {
+          guard skipValue(of: elemType) else { return false }
+        }
+        return true
+      default:
+        return false
       }
     }
   }

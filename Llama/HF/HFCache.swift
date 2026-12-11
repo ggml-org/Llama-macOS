@@ -887,7 +887,6 @@ enum HFCache {
       modelFile: mainFilePath,
       additionalParts: additionalParts,
       mmprojFile: mmprojFile,
-      usesMTP: draftSidecar == nil && hasEmbeddedHead,
       draftSidecarFile: draftSidecar,
       batchesWholeInput: batchesWholeInput,
       hfRepoDirName: repoDir

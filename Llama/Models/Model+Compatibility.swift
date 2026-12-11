@@ -80,71 +80,30 @@ extension Model {
   func isCompatible(
     ctxWindowTokens: Double = compatibilityCtxWindowTokens
   ) -> Bool {
-    compatibilityInfo(ctxWindowTokens: ctxWindowTokens).isCompatible
+    incompatibilitySummary(ctxWindowTokens: ctxWindowTokens) == nil
   }
 
+  /// Returns a human-readable incompatibility reason, or `nil` if the model fits.
   func incompatibilitySummary(
     ctxWindowTokens: Double = compatibilityCtxWindowTokens
   ) -> String? {
-    compatibilityInfo(ctxWindowTokens: ctxWindowTokens).incompatibilitySummary
-  }
-
-  func runtimeMemoryUsageMb(
-    ctxWindowTokens: Double = compatibilityCtxWindowTokens
-  ) -> UInt64 {
-    // Memory calculations use binary units so they line up with Activity Monitor.
-    let weightMb = weightMemoryMb
-    let ctxMultiplier = ctxWindowTokens / 1_000.0
-    let ctxBytes = Double(ctxBytesPer1kTokens) * ctxMultiplier
-    let ctxMb = ctxBytes / 1_048_576.0
-    let totalMb = weightMb + ctxMb
-    return UInt64(ceil(totalMb))
-  }
-
-  // MARK: - Private Helpers
-
-  /// Converts bytes to megabytes using binary units (1 MB = 2^20 bytes)
-  private static func bytesToMb(_ bytes: Int64) -> Double {
-    Double(bytes) / 1_048_576.0
-  }
-
-  /// Weight memory (MB) used by compatibility math.
-  /// Prefers the measured `residentBytes` (correct for MoE models). Falls
-  /// back to `fileSize * weightOverheadMultiplier` when the MemProfile probe
-  /// hasn't landed yet (pre-download placeholders).
-  private var weightMemoryMb: Double {
-    if residentBytes > 0 {
-      return Double(residentBytes) / 1_048_576.0
-    }
-    let fileSizeMb = Self.bytesToMb(fileSize)
-    return fileSizeMb * Self.weightOverheadMultiplier
-  }
-
-  /// Computes compatibility info for a model
-  private func compatibilityInfo(
-    ctxWindowTokens: Double = compatibilityCtxWindowTokens
-  ) -> CompatibilityInfo {
     if Double(ctxWindow) < Self.compatibilityCtxWindowTokens {
-      return CompatibilityInfo(
-        isCompatible: false,
-        incompatibilitySummary: "requires models with ≥4k context"
-      )
+      return "requires models with ≥4k context"
     }
 
     if ctxWindowTokens > 0 && ctxWindowTokens > Double(ctxWindow) {
       // Model's native context window is smaller than requested
       let maxLabel = nativeMaxTier?.label ?? "\(ctxWindow / 1024)k"
-      return CompatibilityInfo(
-        isCompatible: false,
-        incompatibilitySummary: "model max is \(maxLabel)"
-      )
+      return "model max is \(maxLabel)"
     }
 
     let budgetMb = Self.deviceMemoryBudgetMb
     let estimatedMemoryUsageMb = runtimeMemoryUsageMb(
       ctxWindowTokens: ctxWindowTokens)
 
-    func memoryRequirementSummary() -> String {
+    // No budget means we couldn't read the device's memory at all; report the
+    // requirement rather than guessing that it fits.
+    guard budgetMb > 0, estimatedMemoryUsageMb <= UInt64(budgetMb) else {
       // Work back from the requirement to a Mac that could meet it, inverting
       // both limbs of the budget and taking whichever demands more RAM. The
       // working-set limb needs Apple's ratio, which we can only measure on
@@ -162,21 +121,32 @@ extension Model {
       return String(format: "Requires a Mac with %.0f GB+ of memory", displayGb)
     }
 
-    // No budget means we couldn't read the device's memory at all; report the
-    // requirement rather than guessing that it fits.
-    guard budgetMb > 0 else {
-      return CompatibilityInfo(
-        isCompatible: false,
-        incompatibilitySummary: memoryRequirementSummary()
-      )
+    return nil
+  }
+
+  func runtimeMemoryUsageMb(
+    ctxWindowTokens: Double = compatibilityCtxWindowTokens
+  ) -> UInt64 {
+    // Memory calculations use binary units so they line up with Activity Monitor.
+    let weightMb = weightMemoryMb
+    let ctxMultiplier = ctxWindowTokens / 1_000.0
+    let ctxBytes = Double(ctxBytesPer1kTokens) * ctxMultiplier
+    let ctxMb = ctxBytes / 1_048_576.0
+    let totalMb = weightMb + ctxMb
+    return UInt64(ceil(totalMb))
+  }
+
+  // MARK: - Private Helpers
+
+  /// Weight memory (MB) used by compatibility math.
+  /// Prefers the measured `residentBytes` (correct for MoE models). Falls
+  /// back to `fileSize * weightOverheadMultiplier` when the MemProfile probe
+  /// hasn't landed yet (pre-download placeholders).
+  private var weightMemoryMb: Double {
+    if residentBytes > 0 {
+      return Double(residentBytes) / 1_048_576.0
     }
-
-    let isCompatible = estimatedMemoryUsageMb <= UInt64(budgetMb)
-
-    return CompatibilityInfo(
-      isCompatible: isCompatible,
-      incompatibilitySummary: isCompatible ? nil : memoryRequirementSummary()
-    )
+    return Double(fileSize) / 1_048_576.0 * Self.weightOverheadMultiplier
   }
 
   /// Context tiers this device can actually run -- the ones the picker leaves
@@ -188,18 +158,7 @@ extension Model {
     if ctxBytesPer1kTokens <= 0 {
       return [.k4]
     }
-
-    var tiers = ContextTier.standardTiers.filter { tier in
-      isCompatible(ctxWindowTokens: Double(tier.rawValue))
-    }
-
-    if isCompatible(ctxWindowTokens: Double(ContextTier.k256.rawValue)),
-      !tiers.contains(.k256)
-    {
-      tiers.append(.k256)
-    }
-
-    return tiers.sorted()
+    return ContextTier.allCases.filter { isCompatible(ctxWindowTokens: Double($0.rawValue)) }
   }
 
   /// All tiers the model itself supports (within its native context window),
@@ -210,17 +169,12 @@ extension Model {
     if ctxBytesPer1kTokens <= 0 {
       return [.k4]
     }
-
-    var tiers = ContextTier.standardTiers.filter { $0.rawValue <= ctxWindow }
-    if ContextTier.k256.rawValue <= ctxWindow {
-      tiers.append(.k256)
-    }
-    return tiers.sorted()
+    return ContextTier.allCases.filter { $0.rawValue <= ctxWindow }
   }
 
-  /// The largest standard tier that fits within the model's native context window.
+  /// The largest tier that fits within the model's native context window.
   /// Independent of device RAM -- this is the model's spec ceiling.
-  var nativeMaxTier: ContextTier? {
+  private var nativeMaxTier: ContextTier? {
     ContextTier.allCases.last { $0.rawValue <= ctxWindow }
   }
 
@@ -249,10 +203,5 @@ extension Model {
     }
 
     return .k4
-  }
-
-  private struct CompatibilityInfo {
-    let isCompatible: Bool
-    let incompatibilitySummary: String?
   }
 }

@@ -221,8 +221,8 @@ final class ModelItemView: ItemView, NSGestureRecognizerDelegate {
   }
 
   @objc private func didClickRow() {
-    // Files on disk, not `isInstalled`: an installed model that's updating
-    // reads as downloading, yet still opens its page (see the class note).
+    // Files on disk, not `status(for:) == .installed`: an installed model that's
+    // updating reads as downloading, yet still opens its page (see the class note).
     let hasFiles = modelManager.hasInstalledFiles(model)
 
     if !model.isCompatible() && !hasFiles {
@@ -396,10 +396,10 @@ final class ModelItemView: ItemView, NSGestureRecognizerDelegate {
   // is an actual button and stays hover-only. Called from both `refresh()`
   // (state changes while hovered) and `highlightDidChange` (hover enters/leaves).
   private func updateTrailingGlyphs() {
-    // Keyed off files on disk, not `isInstalled`: an updating row navigates,
-    // so it gets the chevron, not pause/play or the cancel X -- those are on
-    // its page (see the class note). A cancelled fresh download has no files,
-    // so it doesn't flash a chevron for a frame before it goes.
+    // Keyed off files on disk, not `status(for:) == .installed`: an updating row
+    // navigates, so it gets the chevron, not pause/play or the cancel X -- those
+    // are on its page (see the class note). A cancelled fresh download has no
+    // files, so it doesn't flash a chevron for a frame before it goes.
     let hasFiles = modelManager.hasInstalledFiles(model)
     cancelImageView.isHidden = !(isHighlighted && showAsDownloading) || hasFiles
     pausePlayImageView.isHidden = !showAsDownloading || hasFiles

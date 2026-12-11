@@ -1,4 +1,3 @@
-import AppKit
 import Carbon.HIToolbox
 
 /// A single system-wide hotkey, registered via Carbon's `RegisterEventHotKey`.

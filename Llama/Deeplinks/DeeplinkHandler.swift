@@ -70,21 +70,19 @@ final class DeeplinkHandler {
     }
 
     // Already installed? Surface a hint so repeating the deeplink doesn't feel like a no-op.
-    if let existing = manager.downloadedModels.first(where: {
-      $0.id == resolved.modelId || $0.downloadUrl == resolved.mainUrl
-    }) {
+    if let existing = manager.downloadedModels.first(where: { $0.id == resolved.modelId }) {
       logger.info("Deeplink \(resolved.modelId, privacy: .public) is already installed")
       if announce { postHint("\(existing.displayName) is already installed") }
       return
     }
 
-    let entry = Model.placeholderForDownload(
-      modelId: resolved.modelId,
-      mainUrl: resolved.mainUrl,
-      additionalParts: resolved.additionalParts,
+    let entry = Model(
+      id: resolved.modelId,
+      fileSize: resolved.approximateBytes,
+      downloadUrl: resolved.mainUrl,
+      additionalParts: resolved.additionalParts.isEmpty ? nil : resolved.additionalParts,
       mmprojUrl: resolved.mmprojUrl,
-      draftUrl: resolved.draftUrl,
-      fileSize: resolved.approximateBytes)
+      draftUrl: resolved.draftUrl)
 
     do {
       try manager.downloadModel(entry)

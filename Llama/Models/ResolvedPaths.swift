@@ -9,18 +9,9 @@ struct ResolvedPaths {
   let additionalParts: [String]
   /// Absolute path to the mmproj file (vision models), nil if not applicable
   let mmprojFile: String?
-  /// Whether the main GGUF carries an *embedded* multi-token-prediction (MTP)
-  /// head. When true we hand llama-server `spec-type = draft-mtp` so it uses
-  /// the head for speculative decoding (a free ~2x on the MoE families that
-  /// ship it). Detected from the filename -- these builds tag themselves with
-  /// an `mtp` token (e.g. `…-Q4_K_M-mtp.gguf`, `…-MTP-Q8_0.gguf`).
-  let usesMTP: Bool
   /// Absolute path to a *sidecar* draft head (`dflash-….gguf` or `mtp-….gguf`)
-  /// shipped beside the main weights, nil when absent; its kind is
-  /// `draftSidecarKind`. When set we pass it to llama-server as
-  /// `spec-draft-model` alongside that kind's `spec-type`. Takes precedence over
-  /// `usesMTP` -- a sidecar is what the repo's authors chose to ship for
-  /// drafting, and a DFlash one beats an embedded MTP head outright.
+  /// shipped beside the main weights, nil when absent. When set we pass it to
+  /// llama-server as `spec-draft-model` alongside `model.draftHead`'s `spec-type`.
   let draftSidecarFile: String?
   /// Whether llama-server has to take each input to this model in a single
   /// batch, which makes the batch size -- not the context -- the longest input
@@ -38,7 +29,6 @@ struct ResolvedPaths {
     modelFile: String,
     additionalParts: [String],
     mmprojFile: String?,
-    usesMTP: Bool = false,
     draftSidecarFile: String? = nil,
     batchesWholeInput: Bool = false,
     hfRepoDirName: String
@@ -46,15 +36,9 @@ struct ResolvedPaths {
     self.modelFile = modelFile
     self.additionalParts = additionalParts
     self.mmprojFile = mmprojFile
-    self.usesMTP = usesMTP
     self.draftSidecarFile = draftSidecarFile
     self.batchesWholeInput = batchesWholeInput
     self.hfRepoDirName = hfRepoDirName
-  }
-
-  /// The kind of `draftSidecarFile`, read from its filename prefix.
-  var draftSidecarKind: DraftHead? {
-    draftSidecarFile.flatMap { DraftHead(sidecarPath: $0) }
   }
 
   /// All file paths this model occupies on disk

@@ -3,12 +3,11 @@ import AppKit
 /// Style variants for TextItemView.
 enum TextItemStyle {
   case back  // Back navigation with arrow icon
-  case title  // Section title (primary font)
   case description  // Multi-line description (tertiary color, wrapping)
 }
 
 /// A simple text-based menu item with configurable style and optional action.
-/// Handles back buttons, titles, and descriptions in a single unified view.
+/// Handles back buttons and descriptions in a single unified view.
 final class TextItemView: ItemView {
   private let label: NSTextField
   private let iconView: NSImageView?
@@ -17,9 +16,9 @@ final class TextItemView: ItemView {
   /// Creates a text item view.
   /// - Parameters:
   ///   - text: The text to display
-  ///   - style: Visual style (back, title, or description)
+  ///   - style: Visual style (back or description)
   ///   - onAction: Optional action to perform on click. If nil, item is non-interactive.
-  init(text: String, style: TextItemStyle = .title, onAction: (() -> Void)? = nil) {
+  init(text: String, style: TextItemStyle, onAction: (() -> Void)? = nil) {
     self.onAction = onAction
 
     // Configure label and icon based on style
@@ -30,12 +29,6 @@ final class TextItemView: ItemView {
       let icon = NSImageView()
       Theme.configure(icon, symbol: "arrow.left", color: Theme.Colors.textSecondary, pointSize: 10)
       self.iconView = icon
-
-    case .title:
-      self.label = Theme.primaryLabel()
-      self.label.font = Theme.Fonts.primary
-      self.label.textColor = Theme.Colors.textPrimary
-      self.iconView = nil
 
     case .description:
       self.label = Theme.tertiaryLabel()

@@ -32,7 +32,7 @@ enum Format {
   /// Examples: 131_072 → "128k", 262_144 → "256k", 32_768 → "32k", 4_096 → "4k"
   /// Omits decimal point when fractional part is zero (e.g., "4k" not "4.0k").
   /// Uses binary units since context lengths represent memory allocation.
-  static func tokens(_ tokens: Int) -> String {
+  private static func tokens(_ tokens: Int) -> String {
     if tokens >= 1_048_576 {
       return formatDecimal(Double(tokens) / 1_048_576.0, unit: "m")
     } else if tokens >= 10_240 {
@@ -56,16 +56,6 @@ enum Format {
     return tokens(value)
   }
 
-  // MARK: - Memory Formatting (binary: 1 GB = 1024 MB)
-
-  /// Formats binary megabytes as gigabytes with one decimal (e.g., "3.1 GB" from 3174 MB).
-  /// Omits decimal point when fractional part is zero (e.g., "4 GB" not "4.0 GB").
-  /// Uses binary units (1 GB = 1024 MB) to match Activity Monitor and system memory reporting.
-  static func memory(mb: UInt64) -> String {
-    let gb = Double(mb) / 1024.0
-    return formatDecimal(gb, unit: " GB")
-  }
-
   // MARK: - Private Helpers
 
   /// Formats a value with one decimal place, omitting ".0" for whole numbers.
@@ -82,7 +72,7 @@ enum Format {
   /// Tags render as bare dimmed text (in `modelName`, not through this
   /// enum). A solid inverse params chip was also tried: fine on a few rows,
   /// but 10+ rows compound into a heavy column of dark badges.
-  enum ChipStyle {
+  private enum ChipStyle {
     case squared
     case rounded
   }

@@ -8,7 +8,6 @@ import Foundation
 /// tier updates user preferences and reloads the server if running.
 final class ExpandedModelDetailsView: ItemView {
   private let model: Model
-  private unowned let server: LlamaServer
 
   // Tiers backing the picker, in the order they appear (index = segment).
   private var tiers: [ContextTier] = []
@@ -26,12 +25,8 @@ final class ExpandedModelDetailsView: ItemView {
   // The segment row container -- outlined to give the picker a defined shape.
   private var picker: NSStackView?
 
-  init(
-    model: Model,
-    server: LlamaServer
-  ) {
+  init(model: Model) {
     self.model = model
-    self.server = server
     super.init(frame: .zero)
     setupLayout()
   }
@@ -389,16 +384,9 @@ final class ExpandedModelDetailsView: ItemView {
     // Skip the rest if this is already the active tier.
     guard tier != model.effectiveCtxTier else { return }
 
-    // Save the new preference
+    // Save the new preference; `.LBUserSettingsDidChange` regenerates
+    // `models.ini`, restarts the server, and rebuilds the menu.
     UserSettings.setSelectedCtxTier(tier, for: model.id)
-
-    // Regenerate models.ini and reload server
-    ModelManager.shared.updateModelsFile()
-
-    // If this model is running, restart the server to apply the new context size
-    if server.isActive(model: model) {
-      server.reload()
-    }
   }
 
 }

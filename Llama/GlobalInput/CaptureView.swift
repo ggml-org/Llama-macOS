@@ -47,7 +47,6 @@ struct CaptureView: View {
   private static let footerHeight: CGFloat = 34
   private static let rowHeight: CGFloat = 34
   private static let filterHeight = rowHeight  // filter field matches a model row
-  private static let dividerHeight: CGFloat = 1  // hairline between filter and list
   private static let rowSpacing: CGFloat = 1   // gap between rows in the list
   private static let selectorPadding: CGFloat = 8
   private static let maxRows = 6        // list scrolls beyond this
@@ -274,11 +273,8 @@ struct CaptureView: View {
     // The input card is immutable: field + chip whenever models are installed.
     let inputCard = Self.fieldHeight + (models.isEmpty ? 0 : Self.footerHeight)
     if picking {
-      // filter + divider + list, three inter-item gaps plus the outer padding
-      // (4 * selectorPadding: one gap on each side of the divider, plus top and
-      // bottom padding).
-      let selectorCard =
-        Self.filterHeight + Self.dividerHeight + listHeight + 4 * Self.selectorPadding
+      // filter + list, one inter-item gap plus top and bottom outer padding.
+      let selectorCard = Self.filterHeight + listHeight + 3 * Self.selectorPadding
       onHeightChange(inputCard + Self.cardGap + selectorCard)
     } else {
       onHeightChange(inputCard)

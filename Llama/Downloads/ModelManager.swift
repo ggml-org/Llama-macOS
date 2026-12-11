@@ -502,8 +502,8 @@ class ModelManager: NSObject, URLSessionDataDelegate {
   }
 
   /// Whether the model is on disk and runnable -- true for an installed model
-  /// in the middle of an update too, unlike `isInstalled`, which follows the
-  /// row's status.
+  /// in the middle of an update too, unlike `status(for:) == .installed`,
+  /// which reports `.downloading` / `.paused` while an update is in flight.
   func hasInstalledFiles(_ model: Model) -> Bool {
     downloadedModels.contains(where: { $0.id == model.id })
   }
@@ -655,7 +655,7 @@ class ModelManager: NSObject, URLSessionDataDelegate {
       // MTP head embedded in the main weights (reused via its own MTP context,
       // no draft file). Sidecar wins when both look present. Each kind gets
       // its own draft depth (`DraftHead.draftNMax`).
-      if let draftKind = paths.draftSidecarKind ?? (paths.usesMTP ? .mtp : nil) {
+      if let draftKind = model.draftHead {
         section.set("spec-type", draftKind.specType)
         if let sidecar = paths.draftSidecarFile {
           section.set("spec-draft-model", sidecar)
@@ -933,19 +933,6 @@ class ModelManager: NSObject, URLSessionDataDelegate {
   func pauseModelDownload(_ model: Model) {
     guard activeDownloads[model.id] != nil else { return }
     tearDownActiveDownload(modelId: model.id, outcome: .pause(resumeOnReconnect: false))
-  }
-
-  // MARK: - Convenience Methods
-
-  /// Returns true if the model is installed (fully downloaded).
-  func isInstalled(_ model: Model) -> Bool {
-    status(for: model) == .installed
-  }
-
-  /// Returns true if the model is currently downloading.
-  func isDownloading(_ model: Model) -> Bool {
-    if case .downloading = status(for: model) { return true }
-    return false
   }
 
   // MARK: - Helpers

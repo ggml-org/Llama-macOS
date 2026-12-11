@@ -703,8 +703,7 @@ final class MenuController: NSObject, NSMenuDelegate {
     if server.didFailToLoad(model: model) {
       menu.addItem(NSMenuItem.viewItem(with: LoadFailureView()))
     }
-    menu.addItem(NSMenuItem.viewItem(with: ExpandedModelDetailsView(
-      model: model, server: server)))
+    menu.addItem(NSMenuItem.viewItem(with: ExpandedModelDetailsView(model: model)))
 
     // Page actions as labeled menu rows -- bezel buttons read as dialog chrome
     // inside a menu and gray out whenever the app isn't frontmost. Chat leads
@@ -874,12 +873,10 @@ final class MenuController: NSObject, NSMenuDelegate {
   // MARK: - Discover Section
 
   /// Featured suggestions minus anything already installed, downloading, or
-  /// paused — matched quant-agnostically by running the suggestion's repo
-  /// through the same id grammar (`Model.idBase`) the resolver and cache scan
-  /// use, so native (ggml-org) models' short ids compare correctly. Also drops
-  /// suggestions that need a newer engine than the one in use (`minEngine`);
-  /// the menu rebuilds on every open, so they appear the next time it's
-  /// opened after the engine updates.
+  /// paused — matched quant-agnostically against each managed model's `idBase`
+  /// (`org/repo`). Also drops suggestions that need a newer engine than the
+  /// one in use (`minEngine`); the menu rebuilds on every open, so they appear
+  /// the next time it's opened after the engine updates.
   ///
   /// Capped at `maxDiscoverRows`, applied after the filtering so installing a
   /// pick lets the next one in. The cap keeps the list to a handful of choices
@@ -889,7 +886,7 @@ final class MenuController: NSObject, NSMenuDelegate {
     let managedIdBases = Set(managed.map(\.idBase))
     let engine = LlamaInstallManager.shared.currentVersion
     let visible = discoverSuggestions.filter {
-      !managedIdBases.contains(Model.idBase(orgSlashRepo: $0.repo)) && $0.runs(on: engine)
+      !managedIdBases.contains($0.repo) && $0.runs(on: engine)
     }
     return Array(visible.prefix(Self.maxDiscoverRows))
   }
