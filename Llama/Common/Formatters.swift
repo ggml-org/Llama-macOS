@@ -221,11 +221,6 @@ extension Format {
     note: String? = nil,
     updateAvailable: Bool = false
   ) -> NSAttributedString {
-    let result = NSMutableAttributedString()
-
-    // Prevents letter spacing compression before truncation
-    let paragraphStyle = Theme.noTighteningParagraphStyle
-
     // The whole metadata line reads as secondary context, so values and units
     // share one dimmed color. Uses the proportional secondary font -- this line
     // is static, so it doesn't need the tabular digits the live download
@@ -233,43 +228,36 @@ extension Format {
     let secondaryAttributes: [NSAttributedString.Key: Any] = [
       .font: Theme.Fonts.secondary,
       .foregroundColor: Theme.Colors.textSecondary,
-      .paragraphStyle: paragraphStyle,
+      .paragraphStyle: Theme.noTighteningParagraphStyle,
     ]
 
     if let note {
-      result.append(NSAttributedString(string: note, attributes: secondaryAttributes))
-    } else {
-      // File size
-      result.append(NSAttributedString(string: model.totalSize, attributes: secondaryAttributes))
-
-      // Pipe separator
-      result.append(NSAttributedString(string: "  ∣  ", attributes: secondaryAttributes))
-
-      // Context tier or status for sideloaded models pending/failed MemProfile
-      if model.ctxBytesPer1kTokens == 0 {
-        result.append(NSAttributedString(string: "estimating...", attributes: secondaryAttributes))
-      } else if model.ctxBytesPer1kTokens < 0 {
-        result.append(NSAttributedString(string: "4k ctx", attributes: secondaryAttributes))
-      } else if let overridden = UserModelOverrides.overriddenCtxSize(for: model.id) {
-        // The user pinned ctx-size in models.user.ini, so the effective tier
-        // below is not what the server is running. Show the real value.
-        result.append(
-          NSAttributedString(
-            string: "\(Format.ctxOverride(overridden)) ctx", attributes: secondaryAttributes))
-      } else if let tier = model.effectiveCtxTier {
-        // Show only the device-fit tier (e.g. "4k ctx"). The model's native max
-        // and projected memory usage are available on the model page, so the
-        // collapsed row stays focused on the current choice.
-        result.append(NSAttributedString(string: tier.label, attributes: secondaryAttributes))
-      }
-
-      if updateAvailable {
-        result.append(NSAttributedString(string: "  ∣  ", attributes: secondaryAttributes))
-        result.append(NSAttributedString(string: "Update available", attributes: secondaryAttributes))
-      }
+      return NSAttributedString(string: note, attributes: secondaryAttributes)
     }
 
-    return result
+    var parts = [model.totalSize]
+
+    // Context tier or status for sideloaded models pending/failed MemProfile
+    if model.ctxBytesPer1kTokens == 0 {
+      parts.append("estimating...")
+    } else if model.ctxBytesPer1kTokens < 0 {
+      parts.append("4k ctx")
+    } else if let overridden = UserModelOverrides.overriddenCtxSize(for: model.id) {
+      // The user pinned ctx-size in models.user.ini, so the effective tier
+      // below is not what the server is running. Show the real value.
+      parts.append("\(Format.ctxOverride(overridden)) ctx")
+    } else if let tier = model.effectiveCtxTier {
+      // Show only the device-fit tier (e.g. "4k ctx"). The model's native max
+      // and projected memory usage are available on the model page, so the
+      // collapsed row stays focused on the current choice.
+      parts.append(tier.label)
+    }
+
+    if updateAvailable {
+      parts.append("Update available")
+    }
+
+    return NSAttributedString(string: parts.joined(separator: "  ∣  "), attributes: secondaryAttributes)
   }
 
   /// Formats a model's row title: the parsed view of its id

@@ -23,18 +23,8 @@ final class GlobalHotkey {
   private var eventHandler: EventHandlerRef?
   private let handler: () -> Void
 
-  /// A process-unique id so the C event callback can find the right instance.
+  /// Process-unique id so each hotkey only responds to its own EventHotKeyID.
   private static var nextId: UInt32 = 1
-  /// Live instances, keyed by id, so the app-wide C callback can route to the
-  /// right one. Held *weakly* (via a box, since Swift dicts can't store weak
-  /// values directly): a strong entry here would keep every hotkey alive even
-  /// after its owner drops it, so `deinit` -- which is what unregisters the
-  /// Carbon hotkey -- would never run, and stale combos would keep firing.
-  private final class WeakRef {
-    weak var hotkey: GlobalHotkey?
-    init(_ hotkey: GlobalHotkey) { self.hotkey = hotkey }
-  }
-  private static var instances: [UInt32: WeakRef] = [:]
   private let id: UInt32
 
   /// Registers `combo` system-wide. `handler` runs on the main thread each time
@@ -45,16 +35,18 @@ final class GlobalHotkey {
     self.id = GlobalHotkey.nextId
     GlobalHotkey.nextId += 1
 
-    // Install one app-wide Carbon handler for hot-key-pressed events. Carbon
-    // dispatches all registered hotkeys through this single callback; we route
-    // to the right instance by the `id` stored in the EventHotKeyID.
+    // Install a Carbon handler for hot-key-pressed events. `self` is passed
+    // unretained via `inUserData` -- safe because `deinit` calls
+    // `RemoveEventHandler` before deallocation.
     var eventType = EventTypeSpec(
       eventClass: OSType(kEventClassKeyboard),
       eventKind: OSType(kEventHotKeyPressed)
     )
     let installStatus = InstallEventHandler(
       GetEventDispatcherTarget(),
-      { _, event, _ -> OSStatus in
+      { _, event, userData -> OSStatus in
+        guard let userData else { return noErr }
+        let instance = Unmanaged<GlobalHotkey>.fromOpaque(userData).takeUnretainedValue()
         var hotKeyId = EventHotKeyID()
         GetEventParameter(
           event,
@@ -65,14 +57,14 @@ final class GlobalHotkey {
           nil,
           &hotKeyId
         )
-        if let instance = GlobalHotkey.instances[hotKeyId.id]?.hotkey {
+        if hotKeyId.id == instance.id {
           instance.handler()
         }
         return noErr
       },
       1,
       &eventType,
-      nil,
+      Unmanaged.passUnretained(self).toOpaque(),
       &eventHandler
     )
     guard installStatus == noErr else { return nil }
@@ -93,13 +85,10 @@ final class GlobalHotkey {
       if let eventHandler { RemoveEventHandler(eventHandler) }
       return nil
     }
-
-    GlobalHotkey.instances[id] = WeakRef(self)
   }
 
   deinit {
     if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
     if let eventHandler { RemoveEventHandler(eventHandler) }
-    GlobalHotkey.instances[id] = nil
   }
 }

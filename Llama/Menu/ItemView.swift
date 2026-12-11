@@ -85,11 +85,8 @@ class ItemView: NSView {
   /// there is one (see `SafariWebApp`), otherwise in the default browser, and
   /// closes the menu.
   func openChat(_ url: URL) {
-    if SafariWebApp.open(url) {
-      dismissMenu()
-    } else {
-      openInBrowser(url)
-    }
+    SafariWebApp.open(url)
+    dismissMenu()
   }
 
   /// Dismisses the enclosing menu. Our menu items are disabled so clicks don't

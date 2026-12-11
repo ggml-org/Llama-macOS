@@ -221,11 +221,7 @@ struct Model: Identifiable, Codable {
   /// alphabetical. Default-org models key on the bare name, matching their
   /// bare rendering.
   private var sortKey: String {
-    let parsed = ModelIdParser.parse(id)
-    if let org = parsed.displayOrg {
-      return "\(org)/\(parsed.name)"
-    }
-    return parsed.name
+    ModelIdParser.parse(id).qualifiedName
   }
 
   /// Sort order — by displayed name, then by id for stability. Parameter

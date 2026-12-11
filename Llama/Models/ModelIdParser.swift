@@ -48,6 +48,11 @@ enum ModelIdParser {
     var displayOrg: String? {
       org == ModelIdParser.defaultOrg ? nil : org
     }
+
+    /// The displayed name including any non-default `org/` prefix.
+    var qualifiedName: String {
+      displayOrg.map { "\($0)/\(name)" } ?? name
+    }
   }
 
   /// The org whose prefix is hidden in display: the app's canonical source —
@@ -80,12 +85,22 @@ enum ModelIdParser {
       .joined(separator: "|")
   }
 
+  /// Display keys shared by two or more ids in `ids` — callers show leftover
+  /// tags on those rows so otherwise-identical entries stay distinguishable.
+  static func collidingDisplayKeys(in ids: [String]) -> Set<String> {
+    var counts: [String: Int] = [:]
+    for id in ids {
+      counts[displayKey(id), default: 0] += 1
+    }
+    return Set(counts.filter { $0.value > 1 }.keys)
+  }
+
   /// The row rendering as one plain string, e.g. `unsloth/Qwen3-Coder 30B-A3B
   /// Q4_K_M` -- for places that can't draw chips, like a SwiftUI picker's
   /// menu. Same parts in the same order as a row, so a model reads the same.
   static func plainName(_ id: String, showTags: Bool) -> String {
     let parsed = parse(id)
-    var parts = [(parsed.displayOrg.map { $0 + "/" } ?? "") + parsed.name]
+    var parts = [parsed.qualifiedName]
     if let params = parsed.params { parts.append(params) }
     if showTags { parts.append(contentsOf: parsed.tags) }
     if let quant = parsed.quant { parts.append(quant) }

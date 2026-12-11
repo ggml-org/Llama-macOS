@@ -29,8 +29,8 @@ enum SafariWebApp {
     let host: String
   }
 
-  /// Shows `url` (a WebUI link) in the web app installed for the server.
-  /// Returns false when there is none, so the caller opens the browser.
+  /// Shows `url` (a WebUI link) in the web app installed for the server, or
+  /// falls back to the default browser when there is none.
   ///
   /// A bare origin ("Open chat") launches or activates the app, leaving a
   /// running one on whatever it shows. A link with a query (a model to
@@ -39,7 +39,7 @@ enum SafariWebApp {
   /// than its start URL -- so the WebUI reads the same query a browser visit
   /// would. Either step failing falls back to the browser, so a click always
   /// opens something.
-  static func open(_ url: URL) -> Bool {
+  static func open(_ url: URL) {
     #if DEBUG
       // Demo recordings open chat links in a throwaway viewer instead of the
       // user's web app or browser, whose tabs and chat history would show up
@@ -48,18 +48,24 @@ enum SafariWebApp {
       if let path = UserDefaults.standard.string(forKey: "debugChatOpener") {
         NSWorkspace.shared.open(
           [url], withApplicationAt: URL(fileURLWithPath: path), configuration: NSWorkspace.OpenConfiguration())
-        return true
+        return
       }
     #endif
     guard let app = installedApp(for: url),
       var link = URLComponents(url: url, resolvingAgainstBaseURL: false)
-    else { return false }
+    else {
+      openInBrowser(url)
+      return
+    }
 
     // A web app only navigates within its own origin and hands anything else
     // to the default browser, so the link has to arrive on the host the app
     // was pinned to.
     link.host = app.host
-    guard let linkURL = link.url else { return false }
+    guard let linkURL = link.url else {
+      openInBrowser(url)
+      return
+    }
     let deliver = link.query != nil
 
     enqueue(app.bundleID) {
@@ -78,7 +84,6 @@ enum SafariWebApp {
         openInBrowser(url)
       }
     }
-    return true
   }
 
   /// The fallback when the app can't take the link. Not awaited -- a cold

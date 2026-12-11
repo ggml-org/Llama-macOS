@@ -141,9 +141,11 @@ private struct ModelPicker: View {
   @Binding var selection: String
 
   var body: some View {
+    let collidingKeys = ModelIdParser.collidingDisplayKeys(in: models.map(\.id))
     Picker("", selection: $selection) {
       ForEach(models, id: \.id) { model in
-        Text(ModelIdParser.plainName(model.id, showTags: needsTags(model.id)))
+        let showTags = collidingKeys.contains(ModelIdParser.displayKey(model.id))
+        Text(ModelIdParser.plainName(model.id, showTags: showTags))
           .tag(model.id)
       }
       if !models.contains(where: { $0.id == selection }) {
@@ -154,13 +156,6 @@ private struct ModelPicker: View {
     .labelsHidden()
     .fixedSize()
     .help(selection)
-  }
-
-  /// Whether `id` would look identical to another installed model without
-  /// its tags -- the same rule the menu uses to decide when to show them.
-  private func needsTags(_ id: String) -> Bool {
-    let key = ModelIdParser.displayKey(id)
-    return models.filter { ModelIdParser.displayKey($0.id) == key }.count > 1
   }
 }
 

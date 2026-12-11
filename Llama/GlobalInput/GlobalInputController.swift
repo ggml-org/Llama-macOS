@@ -62,14 +62,11 @@ final class GlobalInputController {
     // Pretty names, same parsed rendering as the menu's rows; tags shown only
     // when two rows would otherwise render identically (same rule as the menu).
     let downloaded = Self.chatModels
-    var keyCounts = [String: Int]()
-    for model in downloaded {
-      keyCounts[ModelIdParser.displayKey(model.id), default: 0] += 1
-    }
+    let collidingKeys = ModelIdParser.collidingDisplayKeys(in: downloaded.map(\.id))
     var models = downloaded.map { model -> CaptureModel in
       let parsed = ModelIdParser.parse(model.id)
-      var name = (parsed.displayOrg.map { $0 + "/" } ?? "") + parsed.name
-      if keyCounts[ModelIdParser.displayKey(model.id), default: 0] > 1, !parsed.tags.isEmpty {
+      var name = parsed.qualifiedName
+      if collidingKeys.contains(ModelIdParser.displayKey(model.id)), !parsed.tags.isEmpty {
         name += " " + parsed.tags.joined(separator: " ")
       }
       return CaptureModel(id: model.id, name: name, params: parsed.params, quant: parsed.quant)
@@ -120,6 +117,7 @@ final class GlobalInputController {
   /// taller), and we resize/reposition the panel to match.
   private func installContent(in panel: CapturePanel, models: [CaptureModel], startIndex: Int) {
     let root = CaptureView(
+      hostWindow: panel,
       models: models,
       startIndex: startIndex,
       onSubmit: { [weak self] prompt, model in self?.submit(prompt, model: model) },
@@ -211,10 +209,9 @@ final class GlobalInputController {
     }
 
     logger.info("Dispatching captured prompt to \(url.absoluteString, privacy: .public)")
-    // The installed web app when there is one, like the menu's chat rows, so
-    // a captured prompt lands in the same window.
-    if SafariWebApp.open(url) { return }
-    NSWorkspace.shared.open(url)
+    // The installed web app when there is one, otherwise the default browser
+    // (async open inside `SafariWebApp`), matching the menu's chat rows.
+    SafariWebApp.open(url)
   }
 
   /// Installed models the panel can chat with. Decision and embedding models
