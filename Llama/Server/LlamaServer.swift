@@ -575,13 +575,15 @@ class LlamaServer {
 
       let comm = String(decoding: psPipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         .trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !comm.isEmpty else { continue }
 
-      if comm.hasSuffix("llama") {
+      let name = URL(fileURLWithPath: comm).lastPathComponent
+      if name == "llama" {
         kill(pid, SIGKILL)
-      } else if !comm.isEmpty, blocker == nil {
+      } else if blocker == nil {
         // A process we won't touch -- keep just its name (not the full path) for
         // a user-facing message.
-        blocker = URL(fileURLWithPath: comm).lastPathComponent
+        blocker = name
       }
     }
 
