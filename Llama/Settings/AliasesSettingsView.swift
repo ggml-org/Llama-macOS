@@ -11,11 +11,13 @@ import SwiftUI
 /// where assigning names from a model's side would have to silently take a
 /// name away from whichever model held it.
 struct AliasesSettingsView: View {
-  @State private var aliases = UserSettings.modelAliases
+  var refresh: SettingsRefresh
   @State private var models = ModelManager.shared.downloadedModels
   @State private var showingAddSheet = false
 
   var body: some View {
+    let _ = refresh.tick
+    let aliases = UserSettings.modelAliases
     Form {
       Section {
         Text(
@@ -33,7 +35,7 @@ struct AliasesSettingsView: View {
         }
 
         ForEach(aliases, id: \.self) { alias in
-          row(for: alias)
+          row(for: alias, in: aliases)
         }
       } footer: {
         HStack(alignment: .firstTextBaseline) {
@@ -70,7 +72,7 @@ struct AliasesSettingsView: View {
   /// One alias: its name, the model it points at, and a remove button. The
   /// model is changed in place; renaming is remove-and-add, rare enough not to
   /// earn an editor.
-  @ViewBuilder private func row(for alias: ModelAlias) -> some View {
+  @ViewBuilder private func row(for alias: ModelAlias, in aliases: [ModelAlias]) -> some View {
     VStack(alignment: .leading, spacing: 6) {
       HStack {
         // Monospaced: it's a literal the user types into their code.
@@ -123,12 +125,9 @@ struct AliasesSettingsView: View {
     return nil
   }
 
-  /// Writes through to defaults before updating the mirror, so the Advanced
-  /// tab and the menu never render one change behind. The setter restarts the
-  /// server with the regenerated `models.ini`.
   private func save(_ newValue: [ModelAlias]) {
     UserSettings.modelAliases = newValue
-    aliases = UserSettings.modelAliases
+    refresh.bump()
   }
 }
 
@@ -182,16 +181,11 @@ private struct AddAliasSheet: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      VStack(alignment: .leading, spacing: 4) {
-        Text("Add alias")
-          .font(.headline)
-
-        Text("Requests that name this alias go to the model you pick.")
-          .font(.caption)
-          .foregroundStyle(.secondary)
-      }
-
+    SettingsSheet(
+      title: "Add alias",
+      subtitle: "Requests that name this alias go to the model you pick.",
+      width: 420
+    ) {
       // A plain grid rather than a Form: in a sheet, a Form claims spare
       // height and drops the picker's label.
       Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 10) {
@@ -211,25 +205,21 @@ private struct AddAliasSheet: View {
           ModelPicker(models: models, selection: $modelId)
         }
       }
-
-      HStack {
-        if let error {
-          Text(error)
-            .font(.caption)
-            .foregroundStyle(.red)
-        }
-
-        Spacer()
-
-        Button("Cancel") { dismiss() }
-          .keyboardShortcut(.cancelAction)
-
-        Button("Add") { save() }
-          .keyboardShortcut(.defaultAction)
+    } footer: {
+      if let error {
+        Text(error)
+          .font(.caption)
+          .foregroundStyle(.red)
       }
+
+      Spacer()
+
+      Button("Cancel") { dismiss() }
+        .keyboardShortcut(.cancelAction)
+
+      Button("Add") { save() }
+        .keyboardShortcut(.defaultAction)
     }
-    .padding(20)
-    .frame(width: 420)
     .onAppear {
       // Start on the model that's running, if any: the likeliest reason to
       // add an alias is having just settled on a model for something.

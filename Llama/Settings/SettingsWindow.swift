@@ -14,6 +14,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
   /// because the window title tracks it.
   private let tabSelection = SettingsTabSelection()
 
+  /// Observable tick that triggers Settings views to re-read `UserSettings` /
+  /// `LaunchAtLogin` / `HFAuth` when settings change in the background (e.g.
+  /// `NetworkExposureGuard` or `HFAuth`) or when the window reopens / regains focus.
+  private let settingsRefresh = SettingsRefresh()
+
   /// Retained so the toolbar delegate can hand out a tracking separator for
   /// this split view.
   private var splitVC: NSSplitViewController?
@@ -23,6 +28,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
   ///   were last on just because the caller didn't care which one it was.
   func showSettings(tab: SettingsTab? = nil) {
     if let tab { tabSelection.tab = tab }
+    settingsRefresh.bump()
 
     // Build the window on first show; afterwards it's reused (and just
     // brought back to the front by the tail of this method).
@@ -38,7 +44,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
       sidebarItem.maximumThickness = 170
       sidebarItem.titlebarSeparatorStyle = .none
 
-      let detailHost = NSHostingController(rootView: SettingsView(tabSelection: tabSelection))
+      let detailHost = NSHostingController(
+        rootView: SettingsView(tabSelection: tabSelection, refresh: settingsRefresh))
       let detailItem = NSSplitViewItem(viewController: detailHost)
       detailItem.titlebarSeparatorStyle = .none
 
@@ -86,13 +93,17 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
   private func observeTabChanges() {
     withObservationTracking {
       _ = tabSelection.tab
-    } onChange: {
-      DispatchQueue.main.async { [weak self] in
+    } onChange: { [weak self] in
+      DispatchQueue.main.async {
         guard let self else { return }
-        window?.title = tabSelection.tab.title
-        observeTabChanges()
+        self.window?.title = self.tabSelection.tab.title
+        self.observeTabChanges()
       }
     }
+  }
+
+  func windowDidBecomeKey(_ notification: Notification) {
+    settingsRefresh.bump()
   }
 
   func windowWillClose(_ notification: Notification) {
@@ -132,25 +143,70 @@ extension SettingsWindowController: NSToolbarDelegate {
 /// gap between title and description stays uniform regardless of the
 /// control's height -- unlike a layout where the title shares a row with the
 /// control.
+///
+/// An optional `caution` stacks inside the same `VStack` so row and caution
+/// share one Form row: as two children of a `Section`, the grouped style would
+/// rule a separator between them, which the Network tab's inline cautions
+/// don't get.
 struct SettingRow<Control: View>: View {
   let title: String
   let description: String
+  var caution: String? = nil
   @ViewBuilder let control: () -> Control
 
   var body: some View {
-    HStack(alignment: .top) {
-      VStack(alignment: .leading, spacing: 2) {
-        Text(title)
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(alignment: .top) {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(title)
 
-        Text(description)
-          .font(.system(size: 11))
-          .foregroundStyle(.secondary)
+          Text(description)
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+        }
+
+        Spacer()
+
+        control()
       }
 
-      Spacer()
-
-      control()
+      if let caution {
+        SettingCaution(text: caution)
+      }
     }
+  }
+}
+
+/// Shared chrome for settings modal sheets: headline + optional caption,
+/// body content, and a bottom button/status bar with consistent padding.
+struct SettingsSheet<Content: View, Footer: View>: View {
+  let title: String
+  var subtitle: String? = nil
+  let width: CGFloat
+  @ViewBuilder let content: () -> Content
+  @ViewBuilder let footer: () -> Footer
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      VStack(alignment: .leading, spacing: 4) {
+        Text(title)
+          .font(.headline)
+
+        if let subtitle {
+          Text(subtitle)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+      }
+
+      content()
+
+      HStack {
+        footer()
+      }
+    }
+    .padding(20)
+    .frame(width: width)
   }
 }
 
@@ -282,6 +338,37 @@ final class SettingsTabSelection {
   var tab: SettingsTab = .general
 }
 
+/// Single observed counter that triggers Settings views to re-read
+/// `UserSettings` / `LaunchAtLogin` / `HFAuth` directly. Reading `tick` once at
+/// the top of a view's `body` keeps every setting in sync (including background
+/// changes like `NetworkExposureGuard` or `HFAuth` sign-out, and System
+/// Settings changes when the window regains focus) without mirroring
+/// `UserSettings` properties.
+@MainActor
+@Observable
+final class SettingsRefresh {
+  private(set) var tick = 0
+  @ObservationIgnored private var observer: NSObjectProtocol?
+
+  init() {
+    observer = NotificationCenter.default.addObserver(
+      forName: .LBUserSettingsDidChange, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.bump() }
+    }
+  }
+
+  deinit {
+    if let observer {
+      NotificationCenter.default.removeObserver(observer)
+    }
+  }
+
+  func bump() {
+    tick += 1
+  }
+}
+
 /// The sidebar -- one row per section, with the open-source link pinned below.
 struct SettingsSidebar: View {
   @Bindable var tabSelection: SettingsTabSelection
@@ -395,19 +482,14 @@ struct ServerCommandSheet: View {
     LlamaServer.buildLaunchSpec()?.displayCommand ?? "llama not installed"
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      // Titled the way the row that opens it is, with the "you don't run this"
-      // right under the title, where the eye lands -- without it, the colored
-      // command reads as instructions.
-      VStack(alignment: .leading, spacing: 4) {
-        Text("Server command")
-          .font(.headline)
-
-        Text("See how the app starts the server.")
-          .font(.caption)
-          .foregroundStyle(.secondary)
-      }
-
+    // Titled the way the row that opens it is, with the "you don't run this"
+    // right under the title, where the eye lands -- without it, the colored
+    // command reads as instructions.
+    SettingsSheet(
+      title: "Server command",
+      subtitle: "See how the app starts the server.",
+      width: 640
+    ) {
       // The command itself: monospaced, wrapping, and selectable so a user can
       // read or grab any part of it. Lightly syntax-highlighted to make the
       // structure (env vars, flags, values) easier to scan. Scrolls past a cap
@@ -428,53 +510,38 @@ struct ServerCommandSheet: View {
         RoundedRectangle(cornerRadius: 6)
           .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
       )
+    } footer: {
+      Spacer()
 
-      HStack {
-        Spacer()
-
-        // The usual reason to open this is to run the command by hand or
-        // paste it into a bug report; selecting a dozen wrapped lines is
-        // fiddly.
-        Button("Copy") {
-          NSPasteboard.general.clearContents()
-          NSPasteboard.general.setString(command, forType: .string)
-        }
-
-        Button("Done") {
-          dismiss()
-        }
-        .keyboardShortcut(.defaultAction)
+      // The usual reason to open this is to run the command by hand or
+      // paste it into a bug report; selecting a dozen wrapped lines is
+      // fiddly.
+      Button("Copy") {
+        Clipboard.copy(command)
       }
+
+      Button("Done") {
+        dismiss()
+      }
+      .keyboardShortcut(.defaultAction)
     }
-    .padding(20)
-    .frame(width: 640)
   }
 }
 
 /// The detail pane -- the selected section's form.
 struct SettingsView: View {
   var tabSelection: SettingsTabSelection
+  var refresh: SettingsRefresh
 
   private var tab: SettingsTab { tabSelection.tab }
 
-  @State private var launchAtLogin = LaunchAtLogin.isEnabled
-  @State private var sleepIdleTime = UserSettings.sleepIdleTime
-  @State private var agentMode = UserSettings.agentMode
-  @State private var hfCacheDir = UserSettings.hfCacheDirectory
-  @State private var globalShortcut = UserSettings.globalInputShortcut
-  @State private var customWebUIDir = UserSettings.customWebUIDirectory
-  @State private var hfToken = UserSettings.hfToken ?? ""
-  @State private var hfAccount = UserSettings.hfAccount
   @State private var showingHFTokenSheet = false
   @State private var isSigningInToHF = false
   @State private var hfSignInError: String?
   // Presents HF's sign-in page anchored to this window.
   @Environment(\.webAuthenticationSession) private var webAuthenticationSession
   @State private var showingServerCommandSheet = false
-  // Effective server port; re-read after the edit sheet saves so the row updates.
-  @State private var serverPort = LlamaServer.port
   @State private var showingServerPortSheet = false
-  @State private var networkAccess = UserSettings.networkAccess
   // The code's modules follow the appearance, so the row has to redraw on a
   // theme change.
   @Environment(\.colorScheme) private var colorScheme
@@ -485,12 +552,15 @@ struct SettingsView: View {
     case .general: generalForm
     case .network: networkForm
     case .chat: chatForm
-    case .aliases: AliasesSettingsView()
+    case .aliases: AliasesSettingsView(refresh: refresh)
     case .advanced: advancedForm
     }
   }
 
   var body: some View {
+    // Subscribe once at the root so every `UserSettings` / `LaunchAtLogin`
+    // read below stays current without per-setting observation plumbing.
+    let _ = refresh.tick
     form
       // Nudge the grouped form up so its first card starts 64pt from the
       // window top, as in System Settings. The form's default inset alone
@@ -500,6 +570,10 @@ struct SettingsView: View {
       // (Hiding that band with a transparent titlebar isn't an option: the
       // toolbar row then swallows drags, so the window can't be moved by it.)
       .padding(.top, -8)
+  }
+
+  private func binding<T>(_ get: @escaping () -> T, _ set: @escaping (T) -> Void) -> Binding<T> {
+    Binding(get: get, set: { set($0); refresh.bump() })
   }
 
   /// The General tab -- how the app itself behaves, as distinct from the
@@ -512,11 +586,8 @@ struct SettingsView: View {
           title: "Launch at login",
           description: "Starts with your Mac and waits in the menu bar."
         ) {
-          Toggle("", isOn: $launchAtLogin)
+          Toggle("", isOn: binding({ LaunchAtLogin.isEnabled }, { _ = LaunchAtLogin.setEnabled($0) }))
             .labelsHidden()
-            .onChange(of: launchAtLogin) { _, newValue in
-              _ = LaunchAtLogin.setEnabled(newValue)
-            }
         }
       }
 
@@ -528,12 +599,7 @@ struct SettingsView: View {
         ) {
           PillPicker(
             options: UserSettings.SleepIdleTime.allCases.map { ($0, $0.displayName) },
-            selection: Binding(
-              get: { sleepIdleTime },
-              set: { newValue in
-                UserSettings.sleepIdleTime = newValue
-                sleepIdleTime = newValue
-              }),
+            selection: binding({ UserSettings.sleepIdleTime }, { UserSettings.sleepIdleTime = $0 }),
             isDebugOnly: { $0.isDebugOnly }
           )
         }
@@ -561,23 +627,23 @@ struct SettingsView: View {
               RestoreDefaultButton {
                 // nil resets to the default; the setter restarts the server once.
                 UserSettings.serverPort = nil
-                serverPort = LlamaServer.port
+                refresh.bump()
               }
             }
 
             Button {
               showingServerPortSheet = true
             } label: {
-              Text(String(serverPort))
+              Text(String(LlamaServer.port))
             }
           }
         }
       }
       .sheet(isPresented: $showingServerPortSheet) {
-        ServerPortSheet(currentPort: serverPort) { newPort in
+        ServerPortSheet(currentPort: LlamaServer.port) { newPort in
           // nil resets to the default; the setter restarts the server once.
           UserSettings.serverPort = newPort
-          serverPort = LlamaServer.port
+          refresh.bump()
         }
       }
 
@@ -605,9 +671,9 @@ struct SettingsView: View {
   /// Derived from settings rather than from the running server, so it's right
   /// the instant the option is picked instead of after the restart lands.
   private var otherDeviceURL: URL? {
-    let host = LlamaServer.resolvedHost
-    guard host != "localhost" else { return nil }
-    return URL(string: "http://\(host):\(LlamaServer.port)/")
+    let components = LlamaServer.webuiComponents()
+    guard components.host != "localhost" else { return nil }
+    return components.url
   }
 
   /// The address another device would use, with its QR code shown inline.
@@ -679,7 +745,7 @@ struct SettingsView: View {
             if UserSettings.hasCustomHFCacheDirectory {
               RestoreDefaultButton {
                 UserSettings.hfCacheDirectory = UserSettings.defaultHFCacheDirectory
-                hfCacheDir = UserSettings.hfCacheDirectory
+                refresh.bump()
                 ModelManager.shared.refreshDownloadedModels()
               }
             }
@@ -690,7 +756,7 @@ struct SettingsView: View {
               chooseCacheFolder()
             } label: {
               HStack(spacing: 6) {
-                Text(abbreviatedPath(hfCacheDir))
+                Text(abbreviatedPath(UserSettings.hfCacheDirectory))
                   .lineLimit(1)
 
                 Image(systemName: "folder")
@@ -709,15 +775,16 @@ struct SettingsView: View {
           title: "Hugging Face account",
           description: "Only needed for gated or private models."
         ) {
+          let hfToken = UserSettings.hfToken ?? ""
           HStack(spacing: 6) {
-            if let hfAccount {
+            if let hfAccount = UserSettings.hfAccount {
               Text(hfAccount.username)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
 
               Button("Sign Out") {
                 HFAuth.signOut()
-                self.hfAccount = nil
+                refresh.bump()
               }
             } else if !hfToken.isEmpty {
               Button(truncatedToken(hfToken)) {
@@ -741,9 +808,9 @@ struct SettingsView: View {
         }
       }
       .sheet(isPresented: $showingHFTokenSheet) {
-        HFTokenSheet(currentToken: hfToken) { newToken in
-          hfToken = newToken
+        HFTokenSheet(currentToken: UserSettings.hfToken ?? "") { newToken in
           UserSettings.hfToken = newToken.isEmpty ? nil : newToken
+          refresh.bump()
         }
       }
       .alert(
@@ -804,22 +871,17 @@ struct SettingsView: View {
         ) {
           HStack(spacing: 6) {
             // Resetting means clearing: no shortcut is the default.
-            if globalShortcut != nil {
+            if UserSettings.globalInputShortcut != nil {
               RestoreDefaultButton {
                 UserSettings.globalInputShortcut = nil
-                globalShortcut = nil
+                refresh.bump()
               }
             }
 
             ShortcutRecorder(
-              combo: Binding(
-                get: { globalShortcut },
-                set: { newValue in
-                  // The setter posts the change notification that makes the
-                  // controller re-register the hotkey immediately.
-                  UserSettings.globalInputShortcut = newValue
-                  globalShortcut = newValue
-                })
+              combo: binding(
+                { UserSettings.globalInputShortcut },
+                { UserSettings.globalInputShortcut = $0 })
             )
           }
         }
@@ -827,20 +889,25 @@ struct SettingsView: View {
 
       // Custom web app section -- for people building their own chat.
       Section {
-        // Row and caution share one Form row: as two children of the Section
-        // the grouped style would rule a separator between them, which the
-        // network tab's caution (nested inside its option) doesn't get.
-        VStack(alignment: .leading, spacing: 6) {
+        // No hint about the built-in chat's service worker: a browser that
+        // has opened the built-in chat used to keep showing it after the
+        // switch, but since llama.cpp b11258 the server answers `/sw.js`
+        // with a worker that removes itself, so the tab reloads into the
+        // custom UI on its own. Only an unmanaged engine older than that
+        // still shows the old behavior -- too rare to explain here.
         SettingRow(
           title: "Custom web app",
-          description: "Serves your own web app in place of the built-in chat, at the same address as the API."
+          description:
+            "Serves your own web app in place of the built-in chat, at the same address as the API.",
+          caution: customWebUICaution
         ) {
+          let customWebUIDir = UserSettings.customWebUIDirectory
           HStack(spacing: 6) {
             // Resetting means going back to the built-in UI.
             if customWebUIDir != nil {
               RestoreDefaultButton {
                 UserSettings.customWebUIDirectory = nil
-                customWebUIDir = nil
+                refresh.bump()
               }
             }
 
@@ -865,48 +932,22 @@ struct SettingsView: View {
             }
           }
         }
-
-          // No hint about the built-in chat's service worker: a browser that
-          // has opened the built-in chat used to keep showing it after the
-          // switch, but since llama.cpp b11258 the server answers `/sw.js`
-          // with a worker that removes itself, so the tab reloads into the
-          // custom UI on its own. Only an unmanaged engine older than that
-          // still shows the old behavior -- too rare to explain here.
-          if let caution = customWebUICaution {
-            SettingCaution(text: caution)
-          }
-        }
       }
 
       // Agent mode section. Last in the tab: few people need it -- agents like
       // Pi or OpenClaw bring their own tools -- and it's the one setting here
       // that gives models access to the Mac.
       Section {
-        // Row and caution share one Form row, like the custom web app above,
-        // so the grouped style doesn't rule a separator between them.
-        VStack(alignment: .leading, spacing: 6) {
         SettingRow(
           title: "Agent mode",
           description:
-            "Lets models read and edit files and run commands on this Mac. Not needed for agents like Pi or OpenClaw, which bring their own tools."
+            "Lets models read and edit files and run commands on this Mac. Not needed for agents like Pi or OpenClaw, which bring their own tools.",
+          caution: agentModeCaution
         ) {
           // The setter posts the settings-change notification, which restarts
           // the server with/without `--agent`.
-          Toggle(
-            "",
-            isOn: Binding(
-              get: { agentMode },
-              set: { newValue in
-                UserSettings.agentMode = newValue
-                agentMode = newValue
-              })
-          )
-          .labelsHidden()
-        }
-
-          if let caution = agentModeCaution {
-            SettingCaution(text: caution)
-          }
+          Toggle("", isOn: binding({ UserSettings.agentMode }, { UserSettings.agentMode = $0 }))
+            .labelsHidden()
         }
       }
     }
@@ -933,20 +974,12 @@ struct SettingsView: View {
   /// is picking a project folder instead of its build output, so the alert
   /// says what's missing rather than just "invalid folder".
   private func chooseWebUIFolder() {
-    let selection = ModalPresentation.run { () -> URL? in
-      let panel = NSOpenPanel()
-      panel.canChooseFiles = false
-      panel.canChooseDirectories = true
-      panel.canCreateDirectories = false
-      panel.allowsMultipleSelection = false
-      panel.message = "Choose a folder with an index.html to serve as the web app"
-      panel.prompt = "Select"
-      panel.directoryURL = customWebUIDir
-
-      return panel.runModal() == .OK ? panel.url : nil
-    }
-
-    guard let url = selection else { return }
+    guard
+      let url = chooseFolder(
+        message: "Choose a folder with an index.html to serve as the web app",
+        directoryURL: UserSettings.customWebUIDirectory,
+        canCreateDirectories: false)
+    else { return }
 
     // Checked before `index.html`, so a project root that also lacks one gets
     // the more specific message.
@@ -965,7 +998,24 @@ struct SettingsView: View {
     }
 
     UserSettings.customWebUIDirectory = url
-    customWebUIDir = UserSettings.customWebUIDirectory
+    refresh.bump()
+  }
+
+  /// Presents a directory-only `NSOpenPanel` inside `ModalPresentation.run`.
+  private func chooseFolder(
+    message: String, directoryURL: URL?, canCreateDirectories: Bool
+  ) -> URL? {
+    ModalPresentation.run {
+      let panel = NSOpenPanel()
+      panel.canChooseFiles = false
+      panel.canChooseDirectories = true
+      panel.canCreateDirectories = canCreateDirectories
+      panel.allowsMultipleSelection = false
+      panel.message = message
+      panel.prompt = "Select"
+      panel.directoryURL = directoryURL
+      return panel.runModal() == .OK ? panel.url : nil
+    }
   }
 
   /// The first entry in `dir` that marks it as a project folder rather than a
@@ -981,14 +1031,6 @@ struct SettingsView: View {
     return names.sorted().first { $0 == ".git" || $0 == ".env" || $0.hasPrefix(".env.") }
   }
 
-  /// This Mac's Tailscale address, re-read on every render rather than
-  /// captured: signing in, signing out, or switching tailnets while this
-  /// window is open all change the answer, and a stale one makes the row
-  /// describe a state the server isn't in.
-  private var tailscaleAddress: String? {
-    TailscaleInterface.address()
-  }
-
   /// The control for network access: every option listed with what it means,
   /// rather than a compact picker whose consequences only appear once you've
   /// already picked. The warning that matters here -- the server has no
@@ -999,7 +1041,7 @@ struct SettingsView: View {
   /// A hand-set address gets a label instead: it was configured outside the
   /// app, so we report it rather than offering to overwrite it.
   @ViewBuilder private var networkAccessControl: some View {
-    if case .custom(let address) = networkAccess {
+    if case .custom(let address) = UserSettings.networkAccess {
       SettingRow(
         title: "Allow network access", description: "Bound to an address set outside the app."
       ) {
@@ -1007,6 +1049,9 @@ struct SettingsView: View {
           .foregroundStyle(.secondary)
       }
     } else {
+      // Read once per render rather than per option (avoids repeated `getifaddrs`
+      // syscalls) while still picking up Tailscale sign-in/out while open.
+      let tailscaleAddress = TailscaleInterface.address()
       VStack(alignment: .leading, spacing: 10) {
         Text("Allow network access")
 
@@ -1014,9 +1059,9 @@ struct SettingsView: View {
         // description reads as belonging to the option below it as much as to
         // its own -- the pairing is what makes the list scannable.
         VStack(alignment: .leading, spacing: 8) {
-          networkAccessOption(.off, title: "Off")
-          networkAccessOption(.tailscale, title: "Tailscale")
-          networkAccessOption(.localNetwork, title: "This network")
+          networkAccessOption(.off, title: "Off", tailscaleAddress: tailscaleAddress)
+          networkAccessOption(.tailscale, title: "Tailscale", tailscaleAddress: tailscaleAddress)
+          networkAccessOption(.localNetwork, title: "This network", tailscaleAddress: tailscaleAddress)
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -1030,13 +1075,14 @@ struct SettingsView: View {
   /// pickable while *selected* without an address, since deselecting is how
   /// you'd leave that state.
   @ViewBuilder private func networkAccessOption(
-    _ option: UserSettings.NetworkAccess, title: String
+    _ option: UserSettings.NetworkAccess, title: String, tailscaleAddress: String?
   ) -> some View {
-    let selected = networkAccess == option
+    let selected = UserSettings.networkAccess == option
     let disabled = option == .tailscale && tailscaleAddress == nil && !selected
 
     Button {
-      setNetworkAccess(option)
+      UserSettings.setNetworkAccess(option)
+      refresh.bump()
     } label: {
       HStack(alignment: .top, spacing: 6) {
         Image(systemName: selected ? "largecircle.fill.circle" : "circle")
@@ -1056,7 +1102,7 @@ struct SettingsView: View {
             // and dim so it reads as an annotation: someone who knows what
             // `0.0.0.0` means gets the whole control at a glance, and someone
             // who doesn't reads the sentence below instead.
-            if let bind = networkAccessBindAddress(option) {
+            if let bind = networkAccessBindAddress(option, tailscaleAddress: tailscaleAddress) {
               Text(bind)
                 .font(.system(size: 10, design: .monospaced))
                 .foregroundStyle(.secondary)
@@ -1075,14 +1121,14 @@ struct SettingsView: View {
             }
           }
 
-          Text(networkAccessDescription(option))
+          Text(networkAccessDescription(option, tailscaleAddress: tailscaleAddress))
             .font(.system(size: 11))
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
 
           // Only on the option that actually exposes the Mac, and only when
           // agent mode makes that exposure mean file access rather than chat.
-          if option == .localNetwork, agentMode {
+          if option == .localNetwork, UserSettings.agentMode {
             // "Would", not "gets": this shows on the option whether or not it's
             // selected, so it has to be true of a choice not yet made.
             SettingCaution(text: "Agent mode is on, so anyone who connects would get file access.")
@@ -1091,7 +1137,7 @@ struct SettingsView: View {
 
           // Same idea for a custom web app: every file in its folder is served,
           // so exposing the server exposes the folder.
-          if option == .localNetwork, customWebUIDir != nil {
+          if option == .localNetwork, UserSettings.customWebUIDirectory != nil {
             SettingCaution(text: "A custom web app is set, so anyone who connects could read every file in its folder.")
               .padding(.top, 2)
           }
@@ -1110,7 +1156,7 @@ struct SettingsView: View {
   /// agent mode's powers are theirs too. Tailscale is deliberately excluded:
   /// it reaches your own devices, which is who the capability was for.
   private var exposedBeyondThisMac: Bool {
-    switch networkAccess {
+    switch UserSettings.networkAccess {
     case .localNetwork, .custom: return true
     case .off, .tailscale: return false
     }
@@ -1138,13 +1184,15 @@ struct SettingsView: View {
   /// whose risk grows with network access.
   private var networkAudience: String? {
     guard exposedBeyondThisMac else { return nil }
-    if case .custom = networkAccess { return "anything that can reach the server" }
+    if case .custom = UserSettings.networkAccess { return "anything that can reach the server" }
     return "anyone on your current network"
   }
 
   /// The address `option` binds, or nil when there's nothing true to print
   /// (Tailscale with no address on this Mac).
-  private func networkAccessBindAddress(_ option: UserSettings.NetworkAccess) -> String? {
+  private func networkAccessBindAddress(
+    _ option: UserSettings.NetworkAccess, tailscaleAddress: String?
+  ) -> String? {
     switch option {
     case .off: return "127.0.0.1"
     case .tailscale: return tailscaleAddress
@@ -1157,11 +1205,13 @@ struct SettingsView: View {
   /// someone reading back their own setting. Worth varying: the warning that
   /// matters for `.localNetwork` (no password, anyone on this wifi) is simply
   /// untrue of Tailscale, which authenticates every device itself.
-  private func networkAccessDescription(_ option: UserSettings.NetworkAccess) -> String {
+  private func networkAccessDescription(
+    _ option: UserSettings.NetworkAccess, tailscaleAddress: String?
+  ) -> String {
     switch option {
     case .off:
       return "Only this Mac can reach the server."
-    case .tailscale where tailscaleAddress == nil && networkAccess == .tailscale:
+    case .tailscale where tailscaleAddress == nil && UserSettings.networkAccess == .tailscale:
       // Selected, but there's no address to bind: the server has fallen back
       // to loopback on its own. Say so rather than describing what the setting
       // would do if Tailscale were running.
@@ -1180,16 +1230,6 @@ struct SettingsView: View {
     }
   }
 
-  /// Writes through to defaults before updating the mirror, so what's derived
-  /// from it (the address row, the server command) doesn't render one change
-  /// behind. The setter posts the change notification, which restarts the
-  /// server on the new host.
-  private func setNetworkAccess(_ option: UserSettings.NetworkAccess) {
-    UserSettings.setNetworkAccess(option)
-    networkAccess = UserSettings.networkAccess
-  }
-
-
   /// Opens the log in Console.app specifically -- the default app for `.log`
   /// can be a text editor, which shows a snapshot that doesn't update. Falls
   /// back to the default app if Console can't be found.
@@ -1204,28 +1244,15 @@ struct SettingsView: View {
 
   /// Opens a folder picker and updates the HF cache directory
   private func chooseCacheFolder() {
-    let selection = ModalPresentation.run { () -> URL? in
-      let panel = NSOpenPanel()
-      panel.canChooseFiles = false
-      panel.canChooseDirectories = true
-      panel.canCreateDirectories = true
-      panel.allowsMultipleSelection = false
-      panel.message = "Choose a directory for downloaded models"
-      panel.prompt = "Select"
-
-      // Start in the current cache directory
-      panel.directoryURL = hfCacheDir
-
-      return panel.runModal() == .OK ? panel.url : nil
-    }
-
-    if let url = selection {
-      UserSettings.hfCacheDirectory = url
-      // Re-read for the canonical representation (the panel's URL may
-      // differ in trailing slash / symlink resolution)
-      hfCacheDir = UserSettings.hfCacheDirectory
-      ModelManager.shared.refreshDownloadedModels()
-    }
+    guard
+      let url = chooseFolder(
+        message: "Choose a directory for downloaded models",
+        directoryURL: UserSettings.hfCacheDirectory,
+        canCreateDirectories: true)
+    else { return }
+    UserSettings.hfCacheDirectory = url
+    refresh.bump()
+    ModelManager.shared.refreshDownloadedModels()
   }
 
   /// Runs "Sign in with Hugging Face" and reflects the result in the row.
@@ -1235,10 +1262,9 @@ struct SettingsView: View {
     Task {
       defer { isSigningInToHF = false }
       do {
-        if let account = try await HFAuth.signIn(using: webAuthenticationSession) {
-          hfAccount = account
-          // Signing in replaces a pasted token (see `HFAuth.signIn`).
-          hfToken = ""
+        if try await HFAuth.signIn(using: webAuthenticationSession) != nil {
+          // Picks up the signed-in account and cleared token (`HFAuth.signIn`).
+          refresh.bump()
         }
       } catch {
         hfSignInError = error.localizedDescription
@@ -1257,9 +1283,7 @@ struct SettingsView: View {
   /// the layout. Capping the string (rather than the view's width) lets the
   /// label hug short paths instead of always reserving the full cap width.
   private func abbreviatedPath(_ url: URL, maxLen: Int = 38) -> String {
-    let path = url.path
-    let home = FileManager.default.homeDirectoryForCurrentUser.path
-    let abbreviated = path.hasPrefix(home) ? "~" + path.dropFirst(home.count) : path
+    let abbreviated = (url.path as NSString).abbreviatingWithTildeInPath
 
     guard abbreviated.count > maxLen else { return abbreviated }
     // Keep the head and tail, eliding the middle -- the ends carry the most
@@ -1350,55 +1374,46 @@ struct HFTokenSheet: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      VStack(alignment: .leading, spacing: 4) {
-        Text("Hugging Face token")
-          .font(.headline)
-
-        Text("Only needed for gated or private models.")
-          .font(.caption)
-          .foregroundStyle(.secondary)
-      }
-
+    SettingsSheet(
+      title: "Hugging Face token",
+      subtitle: "Only needed for gated or private models.",
+      width: 400
+    ) {
       // A plain one-line field: a token is a single word, and Return then
       // reaches the default Save button instead of inserting a newline.
       // Monospaced so a pasted token is easy to check character by character.
       TextField("", text: $tokenText, prompt: Text("hf_…"))
         .textFieldStyle(.roundedBorder)
         .font(.system(size: 12, design: .monospaced))
-
-      HStack {
-        // Validation hint replaces the link once there's something to correct.
-        if !trimmed.isEmpty && !UserSettings.isValidHFToken(trimmed) {
-          Text("Invalid token format")
-            .font(.caption)
-            .foregroundStyle(.red)
-        } else {
-          // The sheet is modal, so it needs its own way out to the token page.
-          Link(
-            "Create a token \u{2197}",
-            destination: URL(string: "https://huggingface.co/settings/tokens")!
-          )
+    } footer: {
+      // Validation hint replaces the link once there's something to correct.
+      if !trimmed.isEmpty && !UserSettings.isValidHFToken(trimmed) {
+        Text("Invalid token format")
           .font(.caption)
-        }
-
-        Spacer()
-
-        Button("Cancel") {
-          dismiss()
-        }
-        .keyboardShortcut(.cancelAction)
-
-        Button("Save") {
-          onSave(trimmed)
-          dismiss()
-        }
-        .keyboardShortcut(.defaultAction)
-        .disabled(!trimmed.isEmpty && !UserSettings.isValidHFToken(trimmed))
+          .foregroundStyle(.red)
+      } else {
+        // The sheet is modal, so it needs its own way out to the token page.
+        Link(
+          "Create a token \u{2197}",
+          destination: URL(string: "https://huggingface.co/settings/tokens")!
+        )
+        .font(.caption)
       }
+
+      Spacer()
+
+      Button("Cancel") {
+        dismiss()
+      }
+      .keyboardShortcut(.cancelAction)
+
+      Button("Save") {
+        onSave(trimmed)
+        dismiss()
+      }
+      .keyboardShortcut(.defaultAction)
+      .disabled(!trimmed.isEmpty && !UserSettings.isValidHFToken(trimmed))
     }
-    .padding(20)
-    .frame(width: 400)
     .onAppear {
       tokenText = currentToken
     }
@@ -1430,40 +1445,33 @@ struct ServerPortSheet: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      Text("Server port")
-        .font(.headline)
-
+    SettingsSheet(title: "Server port", width: 320) {
       TextField(String(LlamaServer.defaultPort), text: $portText)
         .textFieldStyle(.roundedBorder)
         // Enter saves, matching the Save button.
         .onSubmit { save() }
         // Editing clears a stale error so it never lingers mid-type.
         .onChange(of: portText) { _, _ in error = nil }
-
-      HStack {
-        // Validation hint -- shown only after a failed Save, not while typing.
-        if let error {
-          Text(error)
-            .font(.caption)
-            .foregroundStyle(.red)
-        }
-
-        Spacer()
-
-        Button("Cancel") {
-          dismiss()
-        }
-        .keyboardShortcut(.cancelAction)
-
-        Button("Save") {
-          save()
-        }
-        .keyboardShortcut(.defaultAction)
+    } footer: {
+      // Validation hint -- shown only after a failed Save, not while typing.
+      if let error {
+        Text(error)
+          .font(.caption)
+          .foregroundStyle(.red)
       }
+
+      Spacer()
+
+      Button("Cancel") {
+        dismiss()
+      }
+      .keyboardShortcut(.cancelAction)
+
+      Button("Save") {
+        save()
+      }
+      .keyboardShortcut(.defaultAction)
     }
-    .padding(20)
-    .frame(width: 320)
     .onAppear {
       portText = String(currentPort)
     }
