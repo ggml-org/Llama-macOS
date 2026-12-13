@@ -710,6 +710,9 @@ class ModelManager: NSObject, URLSessionDataDelegate {
   /// Active mem-profile enrichment task. Cancelled on refresh to avoid stale updates.
   private var memProfileTask: Task<Void, Never>?
 
+  // A slower scan must not overwrite the results of a newer refresh.
+  private var scanGeneration = 0
+
   /// Everything one cache scan produces, ready to be applied to state.
   private struct ScanResult {
     var models: [Model]
@@ -773,8 +776,10 @@ class ModelManager: NSObject, URLSessionDataDelegate {
   /// Scans the HF cache for installed models. Every model is treated as a
   /// sideloaded discovery — metadata comes from the repo dir + filename.
   func refreshDownloadedModels() {
+    scanGeneration += 1
     if applySimulatedModelsIfEnabled() { return }
 
+    let generation = scanGeneration
     let hfCacheDir = UserSettings.hfCacheDirectory
     let downloadingIds = Set(activeDownloads.keys)
 
@@ -782,7 +787,10 @@ class ModelManager: NSObject, URLSessionDataDelegate {
     Task.detached { [weak self] in
       let result = Self.scan(cacheDir: hfCacheDir, downloadingIds: downloadingIds)
       guard let self else { return }
-      await MainActor.run { self.apply(result) }
+      await MainActor.run {
+        guard generation == self.scanGeneration else { return }
+        self.apply(result)
+      }
     }
   }
 
@@ -803,6 +811,7 @@ class ModelManager: NSObject, URLSessionDataDelegate {
   /// appears that much later. Worth it for a server that starts on the config
   /// the user actually has.
   func scanNow() {
+    scanGeneration += 1
     if applySimulatedModelsIfEnabled() { return }
     apply(Self.scan(cacheDir: UserSettings.hfCacheDirectory, downloadingIds: []))
   }
