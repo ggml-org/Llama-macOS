@@ -17,6 +17,68 @@ enum ModelLoadState: String, Equatable {
 /// HTTP client for communicating with llama-server's REST API.
 /// Encapsulates request building and response parsing for server endpoints.
 struct LlamaServerAPI {
+  private let apiKey: String?
+
+  /// Capture the keys the process was launched with, not defaults that may
+  /// have changed while that process is still running.
+  init(
+    arguments: [String] = [], environment: [String: String] = [:], workingDirectory: String = "."
+  ) {
+    func fileKey(_ path: String?) -> String? {
+      guard let path else { return nil }
+      let base = URL(fileURLWithPath: workingDirectory, isDirectory: true)
+      let url = URL(fileURLWithPath: path, relativeTo: base)
+      guard let contents = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+      return contents.components(separatedBy: "\n").first { !$0.isEmpty && !$0.hasPrefix("#") }
+    }
+
+    for (index, argument) in arguments.enumerated() where index + 1 < arguments.count {
+      switch argument.replacingOccurrences(of: "_", with: "-") {
+      case "--api-key":
+        if let key = Self.firstKey(arguments[index + 1]) {
+          apiKey = key
+          return
+        }
+      case "--api-key-file":
+        if let key = fileKey(arguments[index + 1]) {
+          apiKey = key
+          return
+        }
+      default:
+        break
+      }
+    }
+    apiKey =
+      Self.firstKey(environment["LLAMA_API_KEY"] ?? "")
+      ?? fileKey(environment["LLAMA_ARG_API_KEY_FILE"])
+  }
+
+  /// Match llama.cpp's CSV key list, including quoted commas and doubled quotes.
+  private static func firstKey(_ value: String) -> String? {
+    let characters = Array(value)
+    var field = ""
+    var quoted = false
+    var index = 0
+    while index < characters.count {
+      let character = characters[index]
+      if character == "\"" {
+        if !quoted {
+          if field.isEmpty { quoted = true } else { field.append(character) }
+        } else if index + 1 < characters.count && characters[index + 1] == "\"" {
+          field.append(character)
+          index += 1
+        } else {
+          quoted = false
+        }
+      } else if character == "," && !quoted {
+        if !field.isEmpty { return field }
+      } else {
+        field.append(character)
+      }
+      index += 1
+    }
+    return field.isEmpty ? nil : field
+  }
 
   // MARK: - Public API
 
@@ -101,6 +163,10 @@ struct LlamaServerAPI {
   }
 
   private func send(_ request: URLRequest) async -> Data? {
+    var request = request
+    if let apiKey {
+      request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+    }
     do {
       let (data, response) = try await Self.session.data(for: request)
       guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
