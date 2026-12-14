@@ -52,10 +52,6 @@ extension ModelManager {
       message = "Download failed: the server ignored a request for part of the file (HTTP 200)."
     } else {
       message = userMessage(forHTTPStatus: status)
-      // 401/403/404 are permanent — remove partials so a later retry doesn't replay a bad state.
-      if [401, 403, 404].contains(status) {
-        HFCache.removePartials(cacheDir: writer.cacheDir, modelId: writer.modelId)
-      }
     }
 
     // Keep Sentry error-grouping stable across releases.
@@ -66,7 +62,9 @@ extension ModelManager {
         "modelId": writer.modelId,
         "url": dataTask.originalRequest?.url?.absoluteString ?? "unknown",
       ])
-    handleDownloadFailure(model: writer.model, reason: message, error: nsErr)
+    handleDownloadFailure(
+      writer: writer, reason: message, error: nsErr,
+      discardPartials: [401, 403, 404].contains(status))
   }
 
   nonisolated func urlSession(
@@ -89,7 +87,7 @@ extension ModelManager {
       logger.error(
         "Write failed for \(failure.writer.filename): \(failure.error.localizedDescription)")
       handleDownloadFailure(
-        model: failure.writer.model,
+        writer: failure.writer,
         reason: "Couldn't save \(failure.writer.filename): \(failure.error.localizedDescription)")
       return
     }
@@ -322,14 +320,21 @@ extension ModelManager {
   /// into `failDownload`, the single failure-reporting path. Only the first
   /// failure of a download gets through -- a cause that hits every segment
   /// (a 403, a full disk) would otherwise post an alert per segment -- and
-  /// `error`, if given, goes to Sentry behind the same guard.
+  /// `error`, if given, goes to Sentry behind the same guard. Cleanup runs on
+  /// the main actor too, so an old response can't erase a replacement's bytes.
   nonisolated private func handleDownloadFailure(
-    model: Model, reason: String, error: Error? = nil
+    writer: PartialWriter, reason: String, error: Error? = nil, discardPartials: Bool = false
   ) {
     DispatchQueue.main.async { [weak self] in
-      guard let self, self.activeDownloads[model.id] != nil else { return }
+      guard let self,
+        self.activeDownloads[writer.modelId]?.writers[writer.url] === writer
+      else { return }
+      // Permanent HTTP failures discard only the partials this attempt owns.
+      if discardPartials {
+        HFCache.removePartials(cacheDir: writer.cacheDir, modelId: writer.modelId)
+      }
       if let error { SentrySDK.capture(error: error) }
-      self.failDownload(model: model, reason: reason)
+      self.failDownload(model: writer.model, reason: reason)
     }
   }
 
