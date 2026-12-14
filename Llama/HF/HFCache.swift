@@ -586,10 +586,9 @@ enum HFCache {
       }
     }
 
-    // Check again after cleaning subdirs
-    if let remaining = try? fm.contentsOfDirectory(atPath: url.path), remaining.isEmpty {
-      try? fm.removeItem(at: url)
-    }
+    // A download can populate the directory after the scan. rmdir refuses
+    // a non-empty directory rather than recursively deleting its new files.
+    rmdir(url.path)
   }
 
   // MARK: - Discovery
