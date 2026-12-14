@@ -255,6 +255,8 @@ class ModelManager: NSObject, URLSessionDataDelegate {
         gatedError = error as? HFCache.GatedRepoError
       }
       await MainActor.run {
+        // A cancelled or replaced download no longer owns this metadata result.
+        guard self.activeDownloads[modelId]?.progress === progress else { return }
         guard let plan else {
           self.failDownload(
             model: model,
@@ -263,9 +265,6 @@ class ModelManager: NSObject, URLSessionDataDelegate {
           )
           return
         }
-        // The placeholder entry may be gone if the user cancelled during the
-        // async metadata fetch; if so, this is a no-op and startDownloadTasks
-        // bails on the missing plan below.
         self.activeDownloads[modelId]?.plan = plan
         self.logger.info("HF download plan ready for \(model.displayName): \(plan.repoDir)")
         let unlinked = self.linkCachedFiles(for: model, plan: plan, downloading: filesToDownload)
@@ -307,7 +306,7 @@ class ModelManager: NSObject, URLSessionDataDelegate {
     // Reuse the placeholder entry `downloadModel` registered — it already carries
     // the plan and the resumed-bytes-seeded progress, so the row never flashes
     // back to 0% while the tasks spin up.
-    guard let plan = activeDownloads[modelId]?.plan else {
+    guard let download = activeDownloads[modelId], let plan = download.plan else {
       logger.error("Missing HF download plan when starting tasks for \(model.displayName)")
       tearDownActiveDownload(modelId: modelId, outcome: .pause(resumeOnReconnect: false))
       return
@@ -328,14 +327,15 @@ class ModelManager: NSObject, URLSessionDataDelegate {
         // Couldn't open one of the partials — abort the whole model
         // download and close any handles we did open so we don't leak them.
         for writer in writers { writer.closeHandle() }
+        guard activeDownloads[modelId]?.progress === download.progress else { return }
         failDownload(
           model: model,
           reason: "Couldn't open staging file: \(error.localizedDescription)")
         return
       }
 
-      // Cancelled or paused while the files were being opened.
-      guard activeDownloads[modelId] != nil else {
+      // A restart of the same model has new writers and must not adopt these.
+      guard activeDownloads[modelId]?.progress === download.progress else {
         for writer in writers { writer.closeHandle() }
         return
       }
