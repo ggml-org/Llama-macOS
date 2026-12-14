@@ -168,7 +168,7 @@ class LlamaServer {
   private var healthCheckTask: Task<Void, Error>?
   nonisolated private static let logger = Logger(
     subsystem: Logging.subsystem, category: "LlamaServer")
-  private let api = LlamaServerAPI()
+  private var api = LlamaServerAPI()
 
   enum ServerState: Equatable {
     case idle
@@ -687,6 +687,8 @@ class LlamaServer {
     environment["PATH"] = [environment["PATH"], Self.homebrewBinDir]
       .compactMap { $0 }.joined(separator: ":")
     process.environment = environment
+    api = LlamaServerAPI(
+      arguments: spec.arguments, environment: environment, workingDirectory: workingDirectory)
 
     process.standardOutput = Pipe()
     process.standardError = Pipe()
