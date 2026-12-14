@@ -710,6 +710,9 @@ class ModelManager: NSObject, URLSessionDataDelegate {
   /// Active mem-profile enrichment task. Cancelled on refresh to avoid stale updates.
   private var memProfileTask: Task<Void, Never>?
 
+  // A slower scan must not overwrite the results of a newer refresh.
+  private var scanGeneration = 0
+
   /// Everything one cache scan produces, ready to be applied to state.
   private struct ScanResult {
     var models: [Model]
@@ -720,12 +723,7 @@ class ModelManager: NSObject, URLSessionDataDelegate {
 
   /// The scan itself: pure disk work, no state touched, so it can run on the
   /// main actor at launch or off it for every later refresh.
-  ///
-  /// `downloadingIds` are the downloads running at the time, whose partials
-  /// the cleanup below must leave alone.
-  nonisolated private static func scan(
-    cacheDir hfCacheDir: URL, downloadingIds: Set<String>
-  ) -> ScanResult {
+  nonisolated private static func scan(cacheDir hfCacheDir: URL) -> ScanResult {
     let discovered = HFCache.scanForSideloaded(cacheDir: hfCacheDir)
 
     // Apply cached mem-profile when available; queue the rest for async probing.
@@ -743,14 +741,6 @@ class ModelManager: NSObject, URLSessionDataDelegate {
       resolvedPaths[entry.id] = paths
       models.append(entry)
     }
-
-    // Garbage-collect partial dirs whose target is now installed -- except
-    // an update's, which is an installed model's by definition: one running,
-    // or one paused with bytes to resume from.
-    let finishedIds = Set(models.map(\.id)).subtracting(downloadingIds).filter {
-      HFCache.partialBytes(cacheDir: hfCacheDir, modelId: $0) == 0
-    }
-    HFCache.cleanInstalledPartials(cacheDir: hfCacheDir, installedIds: finishedIds)
 
     // Rehydrate paused rows for downloads interrupted in a previous session:
     // decode each on-disk placeholder back into a `Model` and pair it with its
@@ -773,16 +763,20 @@ class ModelManager: NSObject, URLSessionDataDelegate {
   /// Scans the HF cache for installed models. Every model is treated as a
   /// sideloaded discovery — metadata comes from the repo dir + filename.
   func refreshDownloadedModels() {
+    scanGeneration += 1
     if applySimulatedModelsIfEnabled() { return }
 
+    let generation = scanGeneration
     let hfCacheDir = UserSettings.hfCacheDirectory
-    let downloadingIds = Set(activeDownloads.keys)
 
     // Move directory reading to background queue to avoid blocking main thread
     Task.detached { [weak self] in
-      let result = Self.scan(cacheDir: hfCacheDir, downloadingIds: downloadingIds)
+      let result = Self.scan(cacheDir: hfCacheDir)
       guard let self else { return }
-      await MainActor.run { self.apply(result) }
+      await MainActor.run {
+        guard generation == self.scanGeneration else { return }
+        self.apply(result)
+      }
     }
   }
 
@@ -803,8 +797,19 @@ class ModelManager: NSObject, URLSessionDataDelegate {
   /// appears that much later. Worth it for a server that starts on the config
   /// the user actually has.
   func scanNow() {
+    scanGeneration += 1
     if applySimulatedModelsIfEnabled() { return }
-    apply(Self.scan(cacheDir: UserSettings.hfCacheDirectory, downloadingIds: []))
+    let cacheDir = UserSettings.hfCacheDirectory
+    var result = Self.scan(cacheDir: cacheDir)
+
+    // No download can start during this main-actor cleanup. Background scans
+    // cannot safely delete partials using an earlier snapshot of active downloads.
+    let finishedIds = Set(result.models.map(\.id)).subtracting(activeDownloads.keys).filter {
+      HFCache.partialBytes(cacheDir: cacheDir, modelId: $0) == 0
+    }
+    HFCache.cleanInstalledPartials(cacheDir: cacheDir, installedIds: finishedIds)
+    result.paused.removeAll { finishedIds.contains($0.model.id) }
+    apply(result)
   }
 
   /// DEBUG fixture: replaces the real cache scan with a large, realistic list so
@@ -832,8 +837,8 @@ class ModelManager: NSObject, URLSessionDataDelegate {
     // rehydrated on-disk placeholders. The merge is idempotent: a download
     // paused this session has both an in-memory entry and a placeholder
     // carrying the same `Model`, and an active download's id is excluded below.
-    // Installed ids stay: those are paused updates (the scan already cleared
-    // the partials of downloads that simply finished).
+    // Installed ids stay: those are paused updates. Completion removes its
+    // partials; startup cleanup handles leftovers from an earlier session.
     let excluded = Set(activeDownloads.keys)
     pausedDownloads = pausedDownloads.filter { !excluded.contains($0.key) }
     for entry in result.paused where !excluded.contains(entry.model.id) {
