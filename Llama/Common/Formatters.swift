@@ -34,7 +34,7 @@ enum Format {
   /// Uses binary units since context lengths represent memory allocation.
   private static func tokens(_ tokens: Int) -> String {
     if tokens >= 1_048_576 {
-      return formatDecimal(Double(tokens) / 1_048_576.0, unit: "m")
+      return formatDecimal(Double(tokens) / 1_048_576.0, unit: "M")
     } else if tokens >= 10_240 {
       return String(format: "%.0fk", Double(tokens) / 1_024.0)
     } else if tokens >= 1_024 {
