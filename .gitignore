@@ -1,4 +1,3 @@
-_*
 .*
 
 *.md
@@ -9,5 +8,3 @@ _*
 
 build
 xcuserdata
-
-ref
