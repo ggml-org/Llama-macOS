@@ -140,22 +140,24 @@ extension ModelManager {
       self.activeDownloads[modelId]?.removeTask(key)
 
       if let error {
-        // Captured here, behind the guard above, so a failure that hits every
-        // segment at once is reported once. The SDK config in LlamaApp
-        // filters common noise.
-        SentrySDK.capture(error: error)
         self.logger.error("Model download failed: \(error.localizedDescription)")
 
         // Transient network errors (timeout, connection lost, offline) are
         // resumable — the segment's bytes on disk are our resume state. Handle
         // them inline (retry or park as a paused row) rather than popping a modal.
+        // Not reported to Sentry: there's nothing to fix, and every segment
+        // reports each of its attempts, so one bad connection sent up to 32
+        // events per file (8 segments x 4 tries) and used up the error quota.
         if self.isTransientNetworkError(error as NSError) {
           self.handleTransientFailure(writer: writer, segment: entry.index)
           return
         }
 
         // Anything else (bad cert, unsupported URL, ...) is genuinely actionable:
-        // drop to a paused row and surface the failure alert.
+        // drop to a paused row and surface the failure alert. Captured behind the
+        // guard above, so a failure that hits every segment at once is reported
+        // once. The SDK config in LlamaApp filters common noise.
+        SentrySDK.capture(error: error)
         self.failDownload(model: writer.model, reason: error.localizedDescription)
         return
       }
