@@ -796,7 +796,14 @@ class ModelManager: NSObject, URLSessionDataDelegate {
   /// Costs roughly a second of launch on a large cache -- the menu bar icon
   /// appears that much later. Worth it for a server that starts on the config
   /// the user actually has.
+  ///
+  /// Sentry's app-hang tracking is paused meanwhile: a slow disk or a Mac short
+  /// on memory can take the scan past the 2s hang threshold, and since the
+  /// block is intentional, those reports would only use up the error quota.
   func scanNow() {
+    SentrySDK.pauseAppHangTracking()
+    defer { SentrySDK.resumeAppHangTracking() }
+
     scanGeneration += 1
     if applySimulatedModelsIfEnabled() { return }
     let cacheDir = UserSettings.hfCacheDirectory
