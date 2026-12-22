@@ -153,12 +153,15 @@ enum MemProfileRunner {
       // Each device row is `<name> <model> <context> <compute>` — a non-numeric
       // device name followed by three ints. We require that first-token-is-text
       // shape explicitly so a stray all-numeric line (if stderr ever leaks into
-      // stdout, or the format changes) can't masquerade as a row.
+      // stdout, or the format changes) can't masquerade as a row. Columns after
+      // those are ignored: llama.cpp may append more (e.g. the bytes a model
+      // reads from disk on demand, which aren't memory it holds), and a newer
+      // Homebrew engine can bring them before the app is updated.
       var totalMib = 0
       var rowCount = 0
       for line in output.split(separator: "\n") {
         let tokens = line.split(separator: " ", omittingEmptySubsequences: true)
-        guard tokens.count == 4, Int(tokens[0]) == nil,
+        guard tokens.count >= 4, Int(tokens[0]) == nil,
           let m = Int(tokens[1]), let c = Int(tokens[2]), let cp = Int(tokens[3])
         else { continue }
         totalMib += m + c + cp

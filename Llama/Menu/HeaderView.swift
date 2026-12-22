@@ -112,11 +112,8 @@ final class HeaderView: ItemView {
       NSClickGestureRecognizer(target: self, action: #selector(openWebUi)))
 
     // Shown in place of the chat link when the server is in an error state, so
-    // the user has a way to retry from the menu.
-    restartLabel.attributedStringValue = NSAttributedString(
-      string: "Retry",
-      attributes: Theme.secondaryAttributes(color: .linkColor)
-    )
+    // the user has a way to retry from the menu. `refresh()` sets its text,
+    // which depends on the error.
     restartLabel.isSelectable = false
     restartLabel.isHidden = true
     restartLabel.addGestureRecognizer(
@@ -169,6 +166,21 @@ final class HeaderView: ItemView {
     if case .error(let err) = server.state {
       let message = err.errorDescription ?? "Server error"
       setStatus(message, dot: .systemRed, tooltip: message)
+      // Retrying can't help while the llama service holds the port, so the link
+      // offers what does: stopping the service. The tooltips say where it came
+      // from, because it outlives the terminal it was started in.
+      let isService = blockedByService
+      let hint =
+        isService
+        ? "`llama serve` in a terminal started this service, and it keeps running after the "
+          + "terminal closes. Stopping it unloads its models and lets Llama start."
+        : nil
+      if let hint { statusLabel.toolTip = hint }
+      restartLabel.attributedStringValue = NSAttributedString(
+        string: isService ? "Stop it" : "Retry",
+        attributes: Theme.secondaryAttributes(color: .linkColor)
+      )
+      restartLabel.toolTip = hint
       addressLabel.isHidden = true
       copyButton.isHidden = true
       qrButton.isHidden = true
@@ -251,10 +263,18 @@ final class HeaderView: ItemView {
     statusDot.layer?.setBackgroundColor(statusDotColor, in: self)
   }
 
+  /// Whether the server can't start because the llama service holds its port.
+  private var blockedByService: Bool {
+    if case .error(.portInUseByService) = server.state { return true }
+    return false
+  }
+
   @objc private func restartServer() {
     // reload() regenerates models.ini first, so the retry also picks up any
     // config changes made since the crash; it runs from .error (only .idle skips).
-    server.reload()
+    // In the service case the link reads "Stop it", so the click is the user's
+    // ok to stop the service.
+    server.reload(stoppingService: blockedByService)
   }
 
   @objc private func openWebUi() {

@@ -165,11 +165,20 @@ extension Model {
   /// regardless of whether this device has the memory to run them. The picker
   /// shows these, disabling the ones not in `supportedContextTiers`, so the
   /// user can see the model's full range rather than a silently truncated one.
+  ///
+  /// Models that go past 256k leave out 8k and 16k: the picker row has room for
+  /// about 7 sizes, and on these models the small sizes cost nearly the same
+  /// memory as 4k and 32k (usually well under 1 GB apart), so little is lost. A size that's
+  /// in use stays, so someone who picked 8k or 16k still sees their selection
+  /// (until they pick another).
   var displayContextTiers: [ContextTier] {
     if ctxBytesPer1kTokens <= 0 {
       return [.k4]
     }
-    return ContextTier.allCases.filter { $0.rawValue <= ctxWindow }
+    let native = ContextTier.allCases.filter { $0.rawValue <= ctxWindow }
+    guard native.contains(.k512) else { return native }
+    let current = effectiveCtxTier
+    return native.filter { ($0 != .k8 && $0 != .k16) || $0 == current }
   }
 
   /// The largest tier that fits within the model's native context window.
