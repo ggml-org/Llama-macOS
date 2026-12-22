@@ -542,6 +542,11 @@ class ModelManager: NSObject, URLSessionDataDelegate {
     // Optimistically update state immediately for responsive UI
     downloadedModels.removeAll { $0.id == model.id }
     resolvedPaths.removeValue(forKey: model.id)
+    // The deleted model's manual draft/LoRA picks go with it -- they key on
+    // the id, and a reinstall would otherwise silently revive them (the
+    // files may still be there, which makes the revival live). Silent: the
+    // `syncServer()` below already regenerates and syncs.
+    UserSettings.prunePicks(forDeletedModel: model.id)
     // Files the other installed models use, which deletion has to leave alone
     // (see `deleteModelFiles`). Read here, while `resolvedPaths` is on hand.
     let inUse = resolvedPaths.values.flatMap(\.allPaths)
@@ -650,17 +655,63 @@ class ModelManager: NSObject, URLSessionDataDelegate {
       }
 
       // Wire up speculative decoding -- a free speedup on models that ship a
-      // draft head (Qwen3.6/3.8 etc.). Two shapes: a separate sidecar
-      // (`dflash-….gguf` or `mtp-….gguf`, passed as the draft model), or an
-      // MTP head embedded in the main weights (reused via its own MTP context,
-      // no draft file). Sidecar wins when both look present. Each kind gets
-      // its own draft depth (`DraftHead.draftNMax`).
-      if let draftKind = model.draftHead {
+      // draft head (Qwen3.6/3.8 etc.) or carry one the user picked on the
+      // model page. The manual pick wins over auto-detection (the same
+      // precedence the row's chip reads, `Model.effectiveDraftHead`);
+      // `models.user.ini` still overrides both, merged downstream in
+      // `generateModelsFileContent`.
+      //
+      // A manual draft whose file has since disappeared writes no draft keys
+      // at all rather than silently drafting with the detected head: the
+      // model page flags the pick as missing, and a substitution the user
+      // can't see is worse than none.
+      //
+      // The manual keys are chat-only, and yield to the user file wholesale:
+      // the page's Draft row -- the only UI that shows or clears a pick --
+      // renders for chat models the app can serve, and a companion key
+      // merged beside a pinned one can mismatch (a dflash `spec-type` over
+      // a pinned eagle3 head) with the pick hidden behind the row's
+      // read-only state.
+      let manualDraft = UserSettings.manualDraftPath(for: model.id)
+      if let manualDraft, model.kind == .chat,
+        !UserModelOverrides.draftSpecPinned(for: model.id)
+      {
+        if FileManager.default.fileExists(atPath: manualDraft) {
+          // Sidecar-style heads (dflash-/mtp-/dspark-/eagle3- prefixes) keep
+          // their kind's spec-type; MTP and DFlash also keep the draft depth
+          // the app recommends (`ManualDraft`). Anything else is a plain
+          // draft model at the engine's default depth.
+          section.set("spec-type", ManualDraft.specType(forPath: manualDraft))
+          section.set("spec-draft-model", manualDraft)
+          if let nMax = ManualDraft.draftNMax(forPath: manualDraft) {
+            section.set("spec-draft-n-max", "\(nMax)")
+          }
+        }
+      } else if manualDraft == nil, let draftKind = model.draftHead {
+        // Auto-detected: two shapes -- a separate sidecar (`dflash-….gguf`
+        // or `mtp-….gguf`, passed as the draft model), or an MTP head
+        // embedded in the main weights (reused via its own MTP context, no
+        // draft file). Sidecar wins when both look present. Each kind gets
+        // its own draft depth (`DraftHead.draftNMax`).
         section.set("spec-type", draftKind.specType)
         if let sidecar = paths.draftSidecarFile {
           section.set("spec-draft-model", sidecar)
         }
         section.set("spec-draft-n-max", "\(draftKind.draftNMax)")
+      }
+
+      // A LoRA adapter attached on the model page. The engine loads several
+      // per model as one comma-separated `--lora`, so this key can grow to a
+      // list without changing its name; one adapter at a time for now. Like
+      // the draft above, a missing file writes nothing -- the page flags it
+      // -- and it's chat-only, matching the row that shows it: a pick made
+      // while a placeholder still reads as chat must not outlive the scan
+      // that resolves it to embedding/decision, when no row is left to see
+      // or clear it.
+      if model.kind == .chat, let lora = UserSettings.loraPath(for: model.id),
+        FileManager.default.fileExists(atPath: lora)
+      {
+        section.set("lora", lora)
       }
 
       if useLargeBatch {
