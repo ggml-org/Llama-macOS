@@ -3,8 +3,9 @@ import Foundation
 extension Model {
   // MARK: - Memory Calculations
 
-  /// We evaluate compatibility assuming a 4k-token context, which is the
-  /// default llama.cpp launches with when no explicit value is provided.
+  /// We evaluate compatibility assuming a 4k-token context, the smallest tier:
+  /// a model that fits there can run, even if it can't at the default tier
+  /// (see `effectiveCtxTier`, which steps down to what fits).
   /// Models must also support at least this context length to launch.
   static let compatibilityCtxWindowTokens: Double = 4_096
 
@@ -187,8 +188,17 @@ extension Model {
     ContextTier.allCases.last { $0.rawValue <= ctxWindow }
   }
 
+  /// The tier chat models run at until the user picks one, memory permitting.
+  static let defaultCtxTier: ContextTier = .k32
+
   /// The effective context tier for this model.
-  /// Returns user's selection if set and still compatible, otherwise 4K.
+  /// Returns user's selection if set and still compatible, otherwise the
+  /// default: 32K, or the largest smaller tier that fits.
+  ///
+  /// Why 32K: 4K is too little for agents and documents (an agent's first
+  /// request alone can exceed it), while on most models 32K costs under 2 GB
+  /// more. Capped there rather than at the largest tier that fits, which would
+  /// let a model claim most of the Mac's memory without the user asking.
   ///
   /// Models that don't chat always get 4K. For them context is the longest
   /// input they accept, and their inputs -- a ticket, a message, a chunk of a
@@ -211,6 +221,9 @@ extension Model {
       return selected
     }
 
-    return .k4
+    // Tiers are ascending, so the last one within the cap is the largest.
+    // Only 4K is supported while the memory estimate is pending or failed, so
+    // those models stay at 4K here.
+    return supported.last { $0.rawValue <= Self.defaultCtxTier.rawValue }
   }
 }

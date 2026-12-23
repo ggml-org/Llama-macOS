@@ -634,7 +634,7 @@ class ModelManager: NSObject, URLSessionDataDelegate {
     let useLargeBatch = Double(SystemMemory.memoryMb) / 1024.0 >= 32.0
 
     for model in downloadedModels {
-      // Use the effective tier (user selection or max compatible)
+      // Use the effective tier (user selection or default)
       guard let tier = model.effectiveCtxTier else { continue }
 
       guard let paths = resolvedPaths[model.id] else { continue }
@@ -690,7 +690,7 @@ class ModelManager: NSObject, URLSessionDataDelegate {
       // increase the physical batch size"). Left at the defaults that's 512
       // tokens (2048 with the large ubatch above), well under the context.
       // Sizing both batches to the context makes the context the real input
-      // limit. It costs memory, so these models stay at the default context
+      // limit. It costs memory, so these models stay at 4k
       // (see `Model.effectiveCtxTier`). A `ctx-size` in models.user.ini is
       // followed, so raising it there raises the input limit with it.
       if paths.batchesWholeInput {
