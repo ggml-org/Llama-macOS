@@ -26,12 +26,13 @@ extension ModelManager {
     // before the task is resumed, so it's present by the first response unless
     // a teardown already dropped it.
     let key = ObjectIdentifier(dataTask)
-    guard let writer = writerTable.sync({ $0[key]?.writer }),
+    guard let entry = writerTable.sync({ $0[key] }),
       let http = response as? HTTPURLResponse
     else {
       completionHandler(.cancel)
       return
     }
+    let writer = entry.writer
 
     // Every request asks for a range, so 206 Partial Content is the one success.
     let status = http.statusCode
@@ -42,6 +43,22 @@ extension ModelManager {
 
     writerTable.sync { $0[key] = nil }
     completionHandler(.cancel)
+
+    // A server having a bad moment: retry or park like a dropped connection --
+    // no alert, and not reported to Sentry.
+    if Self.transientHTTPStatuses.contains(status) {
+      logger.warning("\(writer.filename) segment \(entry.index) got HTTP \(status)")
+      DispatchQueue.main.async { [weak self] in
+        // Same check as in `didCompleteWithError`, which skips this request
+        // now that its entry is gone: only while the download is still live.
+        guard let self,
+          self.activeDownloads[writer.modelId]?.writers[writer.url] === writer
+        else { return }
+        self.activeDownloads[writer.modelId]?.removeTask(key)
+        self.handleTransientFailure(writer: writer, segment: entry.index)
+      }
+      return
+    }
 
     let message: String
     if status == 200 {
@@ -375,8 +392,16 @@ extension ModelManager {
     NSURLErrorNetworkConnectionLost,
     NSURLErrorNotConnectedToInternet,
     NSURLErrorCannotConnectToHost,
+    NSURLErrorCannotFindHost,
     NSURLErrorDNSLookupFailed,
+    // The TLS handshake broke off, which VPNs and proxies cause now and then.
+    // A certificate the system rejects has codes of its own and still alerts.
+    NSURLErrorSecureConnectionFailed,
   ]
+
+  /// HTTP statuses for a server or gateway that's briefly down or overloaded,
+  /// treated like a transient network failure.
+  nonisolated private static let transientHTTPStatuses: Set<Int> = [502, 503, 504]
 
   /// Whether an error is a transient, resumable network failure.
   func isTransientNetworkError(_ error: NSError) -> Bool {
@@ -391,6 +416,7 @@ extension ModelManager {
   ///   the whole model as a paused row and auto-resume when the path is restored.
   /// - attempts exhausted while online: the connection is genuinely troubled; park
   ///   as a paused row (no modal) the user can resume by hand, with a fresh budget.
+  /// Parking needs bytes on disk; a download that has none yet fails with an alert.
   func handleTransientFailure(writer: PartialWriter, segment index: Int) {
     let model = writer.model
     let modelId = model.id
@@ -409,6 +435,17 @@ extension ModelManager {
     )
     tearDownActiveDownload(
       modelId: modelId, outcome: .pause(resumeOnReconnect: !isNetworkAvailable))
+
+    // Failed before the first byte: with nothing to resume, the teardown left
+    // no paused row, so without an alert the download would just disappear.
+    // (`failDownload` tears down again, which is a no-op by now.)
+    if pausedDownloads[modelId] == nil {
+      failDownload(
+        model: model,
+        reason:
+          "Couldn't connect to Hugging Face. Check your connection (a VPN or proxy can get in the way) and try again in a few minutes."
+      )
+    }
   }
 
   /// Schedules a retry of one segment with exponential backoff. The writer is
