@@ -186,9 +186,9 @@ extension ModelManager {
       else { return false }
       writer.isFinalizing = true
       // Nothing writes to the file any more: record it as complete (a pause
-      // mid-verification then resumes straight into verification) and close it.
+      // mid-verification then resumes straight into verification). It's closed
+      // below, off the main actor.
       writer.saveState()
-      writer.closeHandle()
       return true
     }
     guard claimed else { return }
@@ -203,6 +203,9 @@ extension ModelManager {
     // check that the download still wants this file and the move into the cache.
     let partialURL = writer.partialURL
     Task.detached(priority: .userInitiated) { [weak self] in
+      // Closing can block for seconds, which froze the UI when it ran on the
+      // main actor. The claim above makes this the only place that closes it.
+      writer.closeHandle()
       let digest = Result { () throws -> String in
         var hasher = SHA256()
         try HFCache.feedHasher(&hasher, from: partialURL)

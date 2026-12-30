@@ -956,20 +956,25 @@ class ModelManager: NSObject, URLSessionDataDelegate {
     for task in download.tasks.values {
       task.cancel()
     }
-    writerTable.sync { entries in
+    let stopped = writerTable.sync { entries -> [PartialWriter] in
       for key in download.tasks.keys {
         entries.removeValue(forKey: key)
       }
       // Save each file's state as it stands, so a resume picks up from here
-      // rather than from the last periodic save, and close its handle
-      // synchronously so the partial file isn't held open. A file being
-      // verified was saved and closed when verification began -- and when it
+      // rather than from the last periodic save. A file being verified was
+      // saved when verification began, and is closed there -- and when it
       // failed verification, its bytes and state are gone, and saving would
       // bring the state back.
-      for writer in download.writers.values where !writer.isFinalizing {
-        writer.saveState()
-        writer.closeHandle()
-      }
+      let writers = download.writers.values.filter { !$0.isFinalizing }
+      for writer in writers { writer.saveState() }
+      return writers
+    }
+    // Close the files off the main actor: closing can block for seconds, which
+    // froze the UI on pause. Nothing writes through these handles any more
+    // (their entries are gone), and a resume opens its own, so it doesn't
+    // matter if one stays open a little longer.
+    Task.detached(priority: .userInitiated) {
+      for writer in stopped { writer.closeHandle() }
     }
   }
 
