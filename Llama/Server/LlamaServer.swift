@@ -6,10 +6,11 @@ enum LlamaServerError: Error, LocalizedError, Equatable {
   case launchFailed(String)
   case invalidPath(String)
   case portInUse(port: Int, by: String)
-  /// The background service that `llama serve -hf ...` starts in a terminal
-  /// holds the port. Separate from `portInUse` because the app can fix this one
-  /// for the user, by stopping the service (see `HeaderView`).
-  case portInUseByService(port: Int)
+  /// The background service that `llama serve -hf ...` starts in a terminal is
+  /// running. The app's server is a service too and only one can run, so this
+  /// blocks it on any port. Separate from `portInUse` because the app can fix
+  /// this one for the user, by stopping the service (see `HeaderView`).
+  case blockedByService
 
   var errorDescription: String? {
     switch self {
@@ -19,8 +20,8 @@ enum LlamaServerError: Error, LocalizedError, Equatable {
       return "Invalid file: \(path)"
     case .portInUse(let port, let by):
       return "Port \(port) is in use by \(by)"
-    case .portInUseByService(let port):
-      return "Port \(port) is in use by the llama service"
+    case .blockedByService:
+      return "The llama service is already running"
     }
   }
 }
@@ -238,8 +239,13 @@ class LlamaServer {
     setHandler(for: errorPipe) { message in
       Self.logger.error("llama-server error: \(message, privacy: .public)")
       self.notePresetRejection(in: message)
+      if message.contains("a service is already running") { self.refusedByService = true }
     }
   }
+
+  /// Whether the server exited because the llama service is running, on this
+  /// port or another one. `reclaimPort()` only sees the app's own port.
+  private var refusedByService = false
 
   /// The option name the server last refused, if any (e.g. `temperture`).
   ///
@@ -579,7 +585,7 @@ class LlamaServer {
         // A process we won't touch -- keep just its name (not the full path) for
         // a user-facing message.
         blocker = blocker ?? .process(name)
-      } else if !isService(pid) {
+      } else if isOwnServer(pid) || !isService(pid) {
         kill(pid, SIGKILL)
       } else if !stoppingService || !stopService(pid) {
         blocker = blocker ?? .service
@@ -589,9 +595,15 @@ class LlamaServer {
     return blocker
   }
 
-  /// Whether a `llama` process is the llama service rather than a server of
-  /// ours: the service also listens on a `.sock`, which `llama serve` and
-  /// `llama service` in a terminal talk to, and the app's server doesn't.
+  /// Whether a `llama` process is a server the app launched: its command line
+  /// names the app's `models.ini`.
+  nonisolated private static func isOwnServer(_ pid: pid_t) -> Bool {
+    output(of: "/bin/ps", ["-ww", "-p", "\(pid)", "-o", "args="])
+      .contains(ModelsFile.url.path)
+  }
+
+  /// Whether a `llama` process is a llama service: it also listens on a `.sock`,
+  /// which `llama serve` and `llama service` in a terminal talk to.
   ///
   /// Looks at the sockets the process has open instead of connecting to the
   /// default path, because that path moves with `XDG_CONFIG_HOME` -- usually
@@ -646,7 +658,7 @@ class LlamaServer {
   /// the main actor froze the UI (LLAMABARN-8M/8S), so we run it off the main
   /// actor and hop back to launch.
   ///
-  /// If the llama service holds the port, this ends in `.portInUseByService`
+  /// If the llama service is running, this ends in `.blockedByService`
   /// unless `stoppingService` is set -- pass it only when the user asked for the
   /// service to be stopped, since that unloads the models running in it.
   func start(stoppingService: Bool = false) {
@@ -659,6 +671,8 @@ class LlamaServer {
     cleanUpPipes()
     let previous = activeProcess
     activeProcess = nil
+    refusedByService = false
+    let llamaPath = LlamaInstallManager.shared.currentPath
 
     state = .loading
     startGeneration += 1
@@ -678,6 +692,10 @@ class LlamaServer {
       // seconds under load, so they must not run on the main actor.
       let blocker = await Task.detached {
         Self.terminateAndWait(previous)
+        // The service may be on another port, where `reclaimPort()` can't see it.
+        if stoppingService, let llamaPath {
+          _ = Self.output(of: llamaPath, ["service", "stop"])
+        }
         return Self.reclaimPort(stoppingService: stoppingService)
       }.value
 
@@ -692,7 +710,7 @@ class LlamaServer {
       if let blocker, !Self.isPortAvailable(Self.port) {
         let error: LlamaServerError
         switch blocker {
-        case .service: error = .portInUseByService(port: Self.port)
+        case .service: error = .blockedByService
         case .process(let name): error = .portInUse(port: Self.port, by: name)
         }
         Self.logger.error(
@@ -766,6 +784,8 @@ class LlamaServer {
         } else if self.recoverFromPresetRejection() {
           // The process died on a key from models.user.ini and we've restarted
           // without it -- a typo shouldn't leave the app with no server at all.
+        } else if self.refusedByService {
+          self.state = .error(.blockedByService)
         } else {
           self.state = .error(
             .launchFailed(
@@ -924,7 +944,7 @@ class LlamaServer {
     // The request below goes to whatever listens on the port. While that's the
     // llama service, it would load the model there, without the app's settings
     // -- and the menu header already says what's wrong and how to fix it.
-    if case .error(.portInUseByService) = state { return }
+    if case .error(.blockedByService) = state { return }
 
     if !isRunning && !isLoading {
       start()

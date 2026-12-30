@@ -9,7 +9,7 @@ import os.log
 enum ModelsFile {
   private static let logger = Logger(subsystem: Logging.subsystem, category: "ModelsFile")
 
-  static let url = UserSettings.appSupportDir.appendingPathComponent("models.ini")
+  nonisolated static let url = UserSettings.appSupportDir.appendingPathComponent("models.ini")
 
   /// Regenerates the file from the installed `models` and where their files are.
   /// Returns true if the file was changed, false if content was identical.
