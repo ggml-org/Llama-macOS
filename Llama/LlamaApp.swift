@@ -93,6 +93,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // noise. We have no other external HTTP endpoints worth auto-capturing.
         options.enableCaptureFailedRequests = false
 
+        // Report a main-thread block only from 5s (the default is 2s). Short
+        // stalls on a busy Mac land on whatever line happens to be running, and
+        // each new line is a new Sentry issue: 0.52.0's 151 hangs in 6 days were
+        // spread over 67 issues, most of them blaming code that can't be slow.
+        options.appHangTimeoutInterval = 5
+
         // Filter out non-actionable network errors globally so they don't use up quota
         options.beforeSend = { event in
           if isSystemOnlyAppHang(event) { return nil }
@@ -225,8 +231,8 @@ extension AppDelegate: SPUUpdaterDelegate {
 /// Whether `event` is an app hang with none of our code on the main thread's
 /// stack -- the main thread stuck inside the system, which we can't fix.
 ///
-/// Sentry's V1 hang tracker (the only one on macOS) reports any 2s block of
-/// the main thread. In Nov 2026 hangs were ~86% of all events, and almost all
+/// Sentry's V1 hang tracker (the only one on macOS) reports any long block of
+/// the main thread (see `appHangTimeoutInterval`). In Nov 2026 hangs were ~86% of all events, and almost all
 /// of those were one issue: the main thread waiting on WindowServer
 /// (SkyLight `get_current_display_system_state`, around display changes and
 /// sleep/wake) straight out of the run loop. That burned the quota and the
