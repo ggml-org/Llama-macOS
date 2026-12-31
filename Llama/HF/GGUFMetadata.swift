@@ -103,6 +103,18 @@ struct GGUFMetadata {
     return .chat
   }
 
+  /// Whether this GGUF is a LoRA adapter rather than a standalone model: the
+  /// converters stamp `general.type = adapter` (with `adapter.type = lora`
+  /// beside it) for adapters, `model` for models. Either key saying adapter
+  /// counts -- a converter version that stamps one but not the other should
+  /// still be found, and the cost of a false positive is a candidate the
+  /// user doesn't pick. Both are exact-key lookups: `adapter.type` and
+  /// `<arch>.decision.type` both end in `.type`, and only the first
+  /// component says which is which.
+  var isLoRAAdapter: Bool {
+    string(forKey: "general.type") == "adapter" || string(forKey: "adapter.type") != nil
+  }
+
   /// What a projector (`mmproj`) sidecar takes as input, per its
   /// `clip.has_vision_encoder` and `clip.has_audio_encoder` keys -- the flags
   /// llama.cpp reads to decide which media a model accepts. A projector can
@@ -120,6 +132,13 @@ struct GGUFMetadata {
   /// such key.
   private func value(forKeySuffix keySuffix: String) -> Value? {
     entries.first { $0.key.hasSuffix(keySuffix) }?.value
+  }
+
+  /// The value of the exact key `key`, or nil. The suffix lookups serve
+  /// arch-namespaced keys; `general.*` keys are literal and matched here.
+  private func string(forKey key: String) -> String? {
+    if case .string(let value) = (entries.first { $0.key == key })?.value { return value }
+    return nil
   }
 
   /// A numeric key's value; nil when the key is absent or isn't numeric. A

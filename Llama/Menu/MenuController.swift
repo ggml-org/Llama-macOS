@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import UniformTypeIdentifiers
 
 /// Controls the status bar item and its AppKit menu.
 /// Breaks menu construction into section helpers so each concern stays focused.
@@ -20,6 +21,14 @@ final class MenuController: NSObject, NSMenuDelegate {
   /// The installed model whose detail page is currently replacing the list.
   /// Reset when the menu closes, so every fresh open starts at the model list.
   private var selectedModelId: String?
+
+  /// The Draft/LoRA picker page open on top of a model page, if any: which
+  /// model's setting is being picked, which one, and the cache candidates
+  /// scanned when the picker opened. Reset when the menu closes, like the
+  /// selection above.
+  private var pickerTarget: (
+    modelId: String, kind: DraftLoraRowView.Kind, candidates: [CacheCandidate]
+  )?
 
   /// Whether the Installed list is showing all rows vs. the collapsed first few.
   /// Reset on menu close so each open starts collapsed.
@@ -273,6 +282,7 @@ final class MenuController: NSObject, NSMenuDelegate {
 
     // Reset navigation and section collapse state
     selectedModelId = nil
+    pickerTarget = nil
     isInstalledListExpanded = false
   }
 
@@ -290,6 +300,10 @@ final class MenuController: NSObject, NSMenuDelegate {
     let managed = modelManager.managedModels
     let pageModel = selectedModelId.flatMap { id in managed.first { $0.id == id } }
     if pageModel == nil { selectedModelId = nil }
+    // A picker whose model has since disappeared falls back with the page.
+    if let pickerTarget, pageModel?.id != pickerTarget.modelId {
+      self.pickerTarget = nil
+    }
 
     // Rows whose tags-hidden title (org prefix + name + params + quant) collides
     // with another installed model's get their id's leftover tags shown as a
@@ -308,7 +322,10 @@ final class MenuController: NSObject, NSMenuDelegate {
           color: Theme.Colors.textPrimary,
           hasVision: model.hasVisionSupport,
           hasAudio: model.hasAudioInput,
-          draftHead: model.draftHead,
+          // The effective head, not the detected one: a manual draft changes
+          // (or removes) the chip, and the measured width has to match what
+          // the row renders.
+          draftHead: model.effectiveDraftHead,
           kind: model.kind,
           showTags: collidingKeys.contains(ModelIdParser.displayKey(model.id))
         )
@@ -348,7 +365,12 @@ final class MenuController: NSObject, NSMenuDelegate {
     // like navigating to a page inside the menu. Resolved above, so a selection
     // whose model has since disappeared already fell back to the list.
     if let pageModel {
-      addModelPage(to: menu, model: pageModel, collidingKeys: collidingKeys)
+      if let pickerTarget, pickerTarget.modelId == pageModel.id {
+        addDraftLoraPickerPage(
+          to: menu, model: pageModel, kind: pickerTarget.kind, candidates: pickerTarget.candidates)
+      } else {
+        addModelPage(to: menu, model: pageModel, collidingKeys: collidingKeys)
+      }
       addFooter(to: menu, separatorHeight: SeparatorView.pageHeight)
       renderedManagedIds = Set(managed.map(\.id))
       return
@@ -654,6 +676,19 @@ final class MenuController: NSObject, NSMenuDelegate {
       menu.addItem(NSMenuItem.viewItem(with: LoadFailureView()))
     }
     menu.addItem(NSMenuItem.viewItem(with: ExpandedModelDetailsView(model: model)))
+    // Draft & LoRA sit with the details: both are per-model generation
+    // settings, so chat models only -- the page already drops the chat
+    // actions for the other kinds, and a draft row on an embedding model
+    // would configure something that never generates. Generation also skips
+    // a model whose section it can't produce (no context tier fits this
+    // device), so the rows wait for a model they can actually serve --
+    // a pick attached to an unservable one would be confirmed by the row
+    // yet never reach `models.ini`. One menu item per row, so the two
+    // highlight and click independently.
+    if model.kind == .chat, model.effectiveCtxTier != nil {
+      menu.addItem(NSMenuItem.viewItem(with: DraftLoraRowView(kind: .draft, model: model)))
+      menu.addItem(NSMenuItem.viewItem(with: DraftLoraRowView(kind: .lora, model: model)))
+    }
 
     // Page actions as labeled menu rows -- bezel buttons read as dialog chrome
     // inside a menu and gray out whenever the app isn't frontmost. Chat leads
@@ -881,6 +916,152 @@ final class MenuController: NSObject, NSMenuDelegate {
   private func openModelPage(_ modelId: String) {
     selectedModelId = modelId
     rebuildMenuIfPossible()
+  }
+
+  /// Reopens the menu on a model's page after an action had to close the menu
+  /// to run app-modal UI over it -- a file panel, whose window the menu
+  /// draws above (menu-bar levels), so the two can't share the screen. Used
+  /// when the panel's pick landed: the model page shows the new value. A
+  /// cancelled panel reopens the picker instead (`reopenPickerPage`), so
+  /// neither path drops the user at the list.
+  func reopenModelPage(_ modelId: String) {
+    // Deferred past the caller's stack: the caller fires from inside the
+    // menu's tracking dispatch (or a panel it ran there), and rebuilding or
+    // reopening while that frame is still unwinding races the loop. A
+    // `.default`-mode perform runs once tracking is over -- the pattern
+    // `quitApp` uses for the same reason.
+    RunLoop.main.perform(inModes: [.default]) { [weak self] in
+      guard let self else { return }
+      self.pickerTarget = nil
+      self.openModelPage(modelId)
+      self.openMenu()
+    }
+  }
+
+  // MARK: - Draft & LoRA Picker
+
+  /// Opens the Draft/LoRA picker for a model's setting: the cache-detected
+  /// candidates first, "Choose file…" beneath for anything the cache doesn't
+  /// hold. Navigation like the model page itself -- the menu stays up.
+  ///
+  /// The scan happens here, once per visit: the page can be rebuilt while
+  /// it's up (server state, settings, download progress), and re-walking
+  /// the cache's headers on every rebuild would freeze the menu
+  /// mid-tracking. Reopening the picker scans again.
+  func openDraftLoraPicker(modelId: String, kind: DraftLoraRowView.Kind) {
+    let candidates = kind == .draft
+      ? DraftLoraScanner.draftHeads() : DraftLoraScanner.loraAdapters()
+    pickerTarget = (modelId, kind, candidates)
+    rebuildMenuIfPossible()
+  }
+
+  /// The picker page: a back row, the detected candidates (or a note when
+  /// the cache holds none), and the "Choose file…" escape hatch.
+  private func addDraftLoraPickerPage(
+    to menu: NSMenu, model: Model, kind: DraftLoraRowView.Kind, candidates: [CacheCandidate]
+  ) {
+    let back = TextItemView(text: kind == .draft ? "Draft" : "LoRA", style: .back) {
+      [weak self] in
+      self?.pickerTarget = nil
+      self?.rebuildMenuIfPossible()
+    }
+    menu.addItem(NSMenuItem.viewItem(with: back, minHeight: 28))
+
+    let symbol = kind == .draft ? "bolt" : "puzzlepiece"
+
+    if candidates.isEmpty {
+      menu.addItem(NSMenuItem.viewItem(with: TextItemView(
+        text: kind == .draft
+          ? "No draft heads found in your Hugging Face cache. Install one -- a repo shipping dflash-/mtp- sidecars -- or choose a file below."
+          : "No LoRA adapters found in your Hugging Face cache. Install one, or choose a file below.",
+        style: .description)))
+    } else {
+      menu.addItem(NSMenuItem.viewItem(with: TextItemView(
+        text: "Found in your Hugging Face cache:", style: .description)))
+      for candidate in candidates {
+        menu.addItem(NSMenuItem.viewItem(with: ActionItemView(
+          title: (candidate.path as NSString).lastPathComponent,
+          symbol: symbol,
+          detail: "\(candidate.repo) · \(Format.bytesAdaptive(candidate.sizeBytes))",
+          onAction: { [weak self] in
+            self?.applyPickerSelection(candidate.path, for: model.id, kind: kind)
+          })))
+      }
+    }
+
+    menu.addItem(NSMenuItem.viewItem(with: SeparatorView(height: SeparatorView.pageHeight)))
+    menu.addItem(NSMenuItem.viewItem(with: ActionItemView(
+      title: "Choose file…", symbol: "folder",
+      onAction: { [weak self] in self?.presentPickerPanel(for: model, kind: kind) })))
+  }
+
+  /// Applies a picked candidate and lands back on the model page: saving
+  /// posts the settings-change notification (regenerating `models.ini` and
+  /// reloading the server), and the rebuild here shows the row with the new
+  /// value -- no menu close, no lost place.
+  private func applyPickerSelection(
+    _ path: String, for modelId: String, kind: DraftLoraRowView.Kind
+  ) {
+    switch kind {
+    case .draft: UserSettings.setManualDraftPath(path, for: modelId)
+    case .lora: UserSettings.setLoraPath(path, for: modelId)
+    }
+    pickerTarget = nil
+    rebuildMenuIfPossible()
+  }
+
+  /// The picker's "Choose file…" -- for a draft or adapter that lives
+  /// outside the cache. The menu closes for the panel (the menu window draws
+  /// above any panel). A landed pick saves and reopens on the model page;
+  /// a cancel reopens the picker itself, so the user's level survives
+  /// either way.
+  private func presentPickerPanel(for model: Model, kind: DraftLoraRowView.Kind) {
+    statusItem.menu?.cancelTrackingWithoutAnimation()
+    // An accessory app can't bring a panel forward on its own: without
+    // activation it can open behind whatever was frontmost, or fail to take
+    // key focus -- the reason `ModalPresentation.showAlert` carries an
+    // `activate:` for exactly this flow.
+    NSApp.activate(ignoringOtherApps: true)
+    let url = ModalPresentation.run {
+      let panel = NSOpenPanel()
+      panel.canChooseFiles = true
+      panel.canChooseDirectories = false
+      panel.allowsMultipleSelection = false
+      if let gguf = UTType(filenameExtension: "gguf") {
+        panel.allowedContentTypes = [gguf]
+      }
+      panel.message = kind == .draft
+        ? "Choose a draft GGUF — a dflash-/mtp-/dspark-/eagle3- head, or any model to draft with"
+        : "Choose a LoRA adapter GGUF"
+      panel.prompt = "Choose"
+      return panel.runModal() == .OK ? panel.url : nil
+    }
+    if let url {
+      switch kind {
+      case .draft: UserSettings.setManualDraftPath(url.path, for: model.id)
+      case .lora: UserSettings.setLoraPath(url.path, for: model.id)
+      }
+      reopenModelPage(model.id)
+    } else {
+      reopenPickerPage(model.id, kind: kind)
+    }
+  }
+
+  /// Reopens the menu on a picker page after a cancelled panel -- the level
+  /// the user was working at, not one up from it.
+  private func reopenPickerPage(_ modelId: String, kind: DraftLoraRowView.Kind) {
+    // Deferred like `reopenModelPage`: the caller fires from inside the
+    // menu's tracking dispatch, and reopening while that frame unwinds
+    // races the loop.
+    RunLoop.main.perform(inModes: [.default]) { [weak self] in
+      guard let self else { return }
+      self.selectedModelId = modelId
+      let candidates = kind == .draft
+        ? DraftLoraScanner.draftHeads() : DraftLoraScanner.loraAdapters()
+      self.pickerTarget = (modelId, kind, candidates)
+      self.rebuildMenuIfPossible()
+      self.openMenu()
+    }
   }
 
   // MARK: - Settings Section

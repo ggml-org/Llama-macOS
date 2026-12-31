@@ -44,6 +44,8 @@ enum UserSettings {
     static let serverPort = "serverPort"
     static let sleepIdleTime = "sleepIdleTime"
     static let selectedCtxTiers = "selectedCtxTiers"
+    static let manualDrafts = "manualDrafts"
+    static let manualLoras = "manualLoras"
     static let extraServerArgs = "extraServerArgs"
     static let agentMode = "agentMode"
     static let hfCacheDirectory = "hfCacheDirectory"
@@ -455,6 +457,71 @@ enum UserSettings {
     }
     defaults.set(dict, forKey: Keys.selectedCtxTiers)
     NotificationCenter.default.post(name: .LBUserSettingsDidChange, object: nil)
+  }
+
+  // MARK: - Manual Draft & LoRA Preferences
+
+  /// The draft GGUF the user picked for a model on its page, or nil when
+  /// none is set -- the model then drafts with the auto-detected head (if
+  /// any), or not at all. A set path wins over auto-detection everywhere the
+  /// draft is applied (`Model.effectiveDraftHead`, the generated
+  /// `models.ini` section); `models.user.ini` still overrides both. Entries
+  /// for deleted models are inert, like `selectedCtxTiers`'.
+  static func manualDraftPath(for modelId: String) -> String? {
+    defaults.dictionary(forKey: Keys.manualDrafts)?[modelId] as? String
+  }
+
+  /// Sets or clears (nil) the manual draft for a model. Posts the settings
+  /// change notification so `models.ini` regenerates and the server picks
+  /// the new draft up -- the chain the context picker rides.
+  static func setManualDraftPath(_ path: String?, for modelId: String) {
+    guard path != manualDraftPath(for: modelId) else { return }
+    var dict = defaults.dictionary(forKey: Keys.manualDrafts) ?? [:]
+    if let path {
+      dict[modelId] = path
+    } else {
+      dict.removeValue(forKey: modelId)
+    }
+    defaults.set(dict, forKey: Keys.manualDrafts)
+    NotificationCenter.default.post(name: .LBUserSettingsDidChange, object: nil)
+  }
+
+  /// The LoRA adapter GGUF the user attached to a model on its page, or nil
+  /// for none. Written into the model's `models.ini` section as `lora` (the
+  /// engine's `--lora`; it takes several adapters as one comma-separated
+  /// value, so the storage can grow to a list without changing the key).
+  static func loraPath(for modelId: String) -> String? {
+    defaults.dictionary(forKey: Keys.manualLoras)?[modelId] as? String
+  }
+
+  /// Sets or clears (nil) the LoRA for a model; same notification chain as
+  /// `setManualDraftPath`.
+  static func setLoraPath(_ path: String?, for modelId: String) {
+    guard path != loraPath(for: modelId) else { return }
+    var dict = defaults.dictionary(forKey: Keys.manualLoras) ?? [:]
+    if let path {
+      dict[modelId] = path
+    } else {
+      dict.removeValue(forKey: modelId)
+    }
+    defaults.set(dict, forKey: Keys.manualLoras)
+    NotificationCenter.default.post(name: .LBUserSettingsDidChange, object: nil)
+  }
+
+  /// Drops a deleted model's manual draft/LoRA picks. Silent by design: the
+  /// deletion flow already regenerates `models.ini` and syncs the server,
+  /// and a notification per pick would stack restarts on one deletion.
+  /// Without this, reinstalling the same repo+quant silently revives the
+  /// previous model's adapter -- the files may even still be there, which
+  /// makes the revival live rather than inert.
+  static func prunePicks(forDeletedModel modelId: String) {
+    for key in [Keys.manualDrafts, Keys.manualLoras] {
+      guard var dict = defaults.dictionary(forKey: key) as? [String: String],
+        dict[modelId] != nil
+      else { continue }
+      dict.removeValue(forKey: modelId)
+      defaults.set(dict, forKey: key)
+    }
   }
 
   // MARK: - Application Support Directory

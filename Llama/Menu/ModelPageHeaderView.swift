@@ -35,7 +35,9 @@ final class ModelPageHeaderView: ItemView {
       color: Theme.Colors.textPrimary,
       hasVision: model.hasVisionSupport,
       hasAudio: model.hasAudioInput,
-      draftHead: model.draftHead,
+      // Effective, not detected: a manual draft on the page changes (or
+      // removes) the chip -- see `Model.effectiveDraftHead`.
+      draftHead: model.effectiveDraftHead,
       kind: model.kind,
       showTags: showTags,
       font: Self.titleFont

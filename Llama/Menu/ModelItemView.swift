@@ -303,7 +303,9 @@ final class ModelItemView: ItemView, NSGestureRecognizerDelegate {
       color: textColor,
       hasVision: model.hasVisionSupport,
       hasAudio: model.hasAudioInput,
-      draftHead: model.draftHead,
+      // Effective, not detected: a manual draft on the model page changes
+      // (or removes) the chip, and the row shows what's actually drafting.
+      draftHead: model.effectiveDraftHead,
       kind: model.kind,
       showTags: showTags
     )

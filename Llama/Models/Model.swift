@@ -192,6 +192,32 @@ struct Model: Identifiable, Codable {
     scannedDraftHead ?? draftUrl.flatMap { DraftHead(sidecarPath: $0.lastPathComponent) }
   }
 
+  /// The draft head actually in effect for this model: a draft pinned in
+  /// `models.user.ini` when the file owns one -- that's what the server
+  /// gets -- else the user's manual pick when set (its file still on disk
+  /// and recognizable as a head), else the auto-detected one. Mirrors
+  /// `effectiveCtxTier`: the user's choice wins, detection is the fallback.
+  ///
+  /// A manual pick whose file went missing reads as nil rather than falling
+  /// back to detection: generation writes no draft keys in that case (the
+  /// model page's Draft row says which), and a chip claiming a head that
+  /// isn't drafting would be a lie. The chip's vocabulary is MTP and DFlash
+  /// only -- picks that are neither (`ManualDraft`'s `draft-simple`, a
+  /// dspark-/eagle3- head the app doesn't label) also read nil, and the
+  /// Draft row carries the rest.
+  var effectiveDraftHead: DraftHead? {
+    // A pinned draft is the file's to own: the row shows the pin read-only,
+    // and the chip should name what the server is actually drafting with.
+    if let pinned = UserModelOverrides.overriddenValue("spec-draft-model", for: id) {
+      return DraftHead(sidecarPath: pinned)
+    }
+    if let manual = UserSettings.manualDraftPath(for: id) {
+      guard FileManager.default.fileExists(atPath: manual) else { return nil }
+      return DraftHead(sidecarPath: manual)
+    }
+    return draftHead
+  }
+
   /// All remote URLs this model needs to download (main + shards + mmproj).
   var allDownloadUrls: [URL] {
     var urls = [downloadUrl]

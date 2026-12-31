@@ -181,6 +181,21 @@ enum UserModelOverrides {
     overriddenValue("ctx-size", for: modelId)
   }
 
+  /// Whether the user file pins any of the speculative-decoding keys the app
+  /// generates (`spec-type`, `spec-draft-model`, `spec-draft-n-max`) for
+  /// `modelId`.
+  ///
+  /// The merge is per-key, so an app-written companion key beside a pinned
+  /// one can mismatch -- a dflash `spec-type` over a pinned eagle3 head --
+  /// and the model page's Draft row renders read-only when any of them is
+  /// pinned, hiding what the app would write. Generation skips its draft
+  /// keys entirely then, so the row and the ini agree on who's in charge.
+  static func draftSpecPinned(for modelId: String) -> Bool {
+    ["spec-type", "spec-draft-model", "spec-draft-n-max"].contains {
+      overriddenValue($0, for: modelId) != nil
+    }
+  }
+
   /// The value the user file sets for `key` in `modelId`'s section, if any.
   /// Nil while overrides are suspended, since they aren't applied then.
   static func overriddenValue(_ key: String, for modelId: String) -> String? {
