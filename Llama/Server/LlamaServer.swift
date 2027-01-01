@@ -131,8 +131,8 @@ class LlamaServer {
     return "localhost"
   }
 
-  /// Components for the WebUI's origin, which every WebUI URL the app builds
-  /// starts from. Built with `URLComponents` so an IPv6 bind literal is
+  /// Components for the WebUI's origin, which every server URL the app shows
+  /// or opens starts from. Built with `URLComponents` so an IPv6 bind literal is
   /// bracketed rather than ending up as an unparseable `http://::1:9931/`.
   static func webuiComponents() -> URLComponents {
     var components = URLComponents()

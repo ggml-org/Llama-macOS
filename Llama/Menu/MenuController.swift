@@ -518,9 +518,10 @@ final class MenuController: NSObject, NSMenuDelegate {
     }
 
     // "Installed" header with a link to the running server's /models endpoint
-    let host = LlamaServer.resolvedHost
-    let modelsUrl = URL(string: "http://\(host):\(LlamaServer.port)/models")
-    let header = SectionHeaderView(title: "Installed", linkText: "models", linkUrl: modelsUrl)
+    var modelsEndpoint = LlamaServer.webuiComponents()
+    modelsEndpoint.path = "/models"
+    let header = SectionHeaderView(
+      title: "Installed", linkText: "models", linkUrl: modelsEndpoint.url)
 
     // Pinned models go first in the list, so the models someone reaches for
     // most are always at the top, with a dashed line between them and the rest.

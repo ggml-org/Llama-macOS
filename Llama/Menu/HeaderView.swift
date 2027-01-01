@@ -192,18 +192,16 @@ final class HeaderView: ItemView {
       return
     }
 
-    // Build server URLs using the resolved host (handles 0.0.0.0 -> local IP)
-    let host = LlamaServer.resolvedHost
-    let linkText = "\(host):\(LlamaServer.port)"
+    let webUi = LlamaServer.webuiComponents()
+    let host = webUi.host ?? "localhost"
+    webUiUrl = webUi.url
     // No `/v1` suffix: llama.cpp serves the OpenAI-compatible routes at the
     // root as well as under `/v1`, so the bare origin works both with clients
     // that append `/v1/...` themselves and with OpenAI SDKs that append
     // `/chat/completions` -- and it's the form tools like Pi expect.
-    let apiUrlString = "http://\(linkText)"
-    let webUiUrlString = "http://\(linkText)/"
-
-    self.currentUrl = URL(string: apiUrlString)!
-    self.webUiUrl = URL(string: webUiUrlString)!
+    var api = webUi
+    api.path = ""
+    currentUrl = api.url
 
     // Off-loopback: the address is now one another device can reach, which is
     // what makes the code worth offering.
@@ -220,7 +218,7 @@ final class HeaderView: ItemView {
     }
 
     addressLabel.isHidden = false
-    addressLabel.stringValue = linkText
+    addressLabel.stringValue = "\(host):\(LlamaServer.port)"
     copyButton.isHidden = false
     // A QR code for `localhost` would point the phone at itself.
     qrButton.isHidden = host == "localhost"
@@ -229,10 +227,10 @@ final class HeaderView: ItemView {
     if qrButton.isHidden { showingQRCode = false }
 
     qrImageView.isHidden = !showingQRCode
-    if showingQRCode {
+    if showingQRCode, let webUiUrl {
       let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
       qrImageView.image = QRCode.image(
-        for: webUiUrlString, size: QRCode.size, dark: dark,
+        for: webUiUrl.absoluteString, size: QRCode.size, dark: dark,
         scale: window?.backingScaleFactor ?? 2)
     }
     webUiLabel.isHidden = false
