@@ -122,13 +122,16 @@ enum HFRepoResolver {
 
     // Expand shards + attach mmproj + attach the quant-matched draft head.
     let shards = try expandShards(main: pick.rfilename, siblings: siblings, repo: repo)
-    let mmproj = pickMmproj(main: pick.rfilename, siblings: siblings)
-    let draft = pickDraftHead(main: pick.rfilename, siblings: siblings, mainQuant: pick.tag)
+    // `SidecarPicker` is shared with the cache scan, so the sidecars downloaded
+    // here are the ones the scan attaches afterwards.
+    let names = siblings.map(\.rfilename)
+    let mmproj = SidecarPicker.mmproj(among: names, mainPath: pick.rfilename)
+    let draft = SidecarPicker.draftHead(among: names, mainPath: pick.rfilename, tag: pick.tag)
 
     // Aggregate size (main + shards + mmproj + draft), dropping unknown entries.
     var allPicked: [String] = shards  // includes the main shard at index 0
-    if let m = mmproj { allPicked.append(m.rfilename) }
-    if let d = draft { allPicked.append(d.rfilename) }
+    if let mmproj { allPicked.append(mmproj) }
+    if let draft { allPicked.append(draft) }
     let sizeByPath: [String: Int64] = Dictionary(
       uniqueKeysWithValues: siblings.map { ($0.rfilename, $0.size ?? 0) })
     let approxBytes = allPicked.reduce(Int64(0)) { $0 + (sizeByPath[$1] ?? 0) }
@@ -139,8 +142,8 @@ enum HFRepoResolver {
 
     let mainUrl = resolveUrl(repo: repo, path: pick.rfilename)
     let extraUrls = shards.dropFirst().map { resolveUrl(repo: repo, path: $0) }
-    let mmprojUrl = mmproj.map { resolveUrl(repo: repo, path: $0.rfilename) }
-    let draftUrl = draft.map { resolveUrl(repo: repo, path: $0.rfilename) }
+    let mmprojUrl = mmproj.map { resolveUrl(repo: repo, path: $0) }
+    let draftUrl = draft.map { resolveUrl(repo: repo, path: $0) }
 
     return Resolved(
       modelId: modelId,
@@ -404,25 +407,6 @@ enum HFRepoResolver {
       shards.append(full)
     }
     return shards
-  }
-
-  /// Picks the mmproj sidecar among the repo's siblings. Selection policy lives
-  /// in `SidecarPicker.mmproj`, shared with the cache scan.
-  private static func pickMmproj(main: String, siblings: [Sibling]) -> Sibling? {
-    let names = siblings.map(\.rfilename)
-    guard let picked = SidecarPicker.mmproj(among: names, mainPath: main) else { return nil }
-    return siblings.first { $0.rfilename == picked }
-  }
-
-  /// Picks the draft-head sidecar for the chosen main quant. Selection policy
-  /// lives in `SidecarPicker.draftHead`, shared with the cache scan.
-  private static func pickDraftHead(main: String, siblings: [Sibling], mainQuant: String)
-    -> Sibling?
-  {
-    let names = siblings.map(\.rfilename)
-    guard let picked = SidecarPicker.draftHead(among: names, mainPath: main, tag: mainQuant)
-    else { return nil }
-    return siblings.first { $0.rfilename == picked }
   }
 
   // MARK: - Helpers
