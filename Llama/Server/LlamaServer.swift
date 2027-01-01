@@ -173,6 +173,10 @@ class LlamaServer {
   /// pre-flight's scan could kill the server a newer pre-flight just launched.
   private var startTask: Task<Void, Never>?
   private var healthCheckTask: Task<Void, Error>?
+  /// The model to load once the server answers: one the user picked while it was
+  /// down or still starting, when a request would only fail. Kept if the start
+  /// fails, so a retry still ends with that model loaded.
+  private var pendingLoadId: String?
   nonisolated private static let logger = Logger(
     subsystem: Logging.subsystem, category: "LlamaServer")
   private var api = LlamaServerAPI()
@@ -962,8 +966,9 @@ class LlamaServer {
     // -- and the menu header already says what's wrong and how to fix it.
     if case .error(.blockedByService) = state { return }
 
-    if !isRunning && !isLoading {
-      start()
+    if !isRunning {
+      pendingLoadId = model.id
+      if !isLoading { start() }
     }
 
     // Remember this as the user's last deliberately-run model, so the
@@ -981,8 +986,11 @@ class LlamaServer {
     // once the server confirms.
     modelStatuses[model.id] = .loading
 
-    Task {
-      _ = await api.loadModel(id: model.id)
+    // Otherwise `checkStatus()` sends the request once the server is up.
+    if isRunning {
+      Task {
+        _ = await api.loadModel(id: model.id)
+      }
     }
 
     Self.logger.info("Requested active model: \(model.displayName)")
@@ -994,6 +1002,7 @@ class LlamaServer {
     // also drops it from the derived `activeModelIds`). Polling confirms once the
     // server acknowledges.
     modelStatuses[model.id] = .unloaded
+    if pendingLoadId == model.id { pendingLoadId = nil }
 
     Task {
       _ = await api.unloadModel(id: model.id)
@@ -1027,7 +1036,7 @@ class LlamaServer {
   }
 
   private func checkStatus() async {
-    guard let newStatuses = await api.fetchModelStatuses() else { return }
+    guard var newStatuses = await api.fetchModelStatuses() else { return }
 
     // If the server reports a model as sleeping (idle timeout reached), unload it
     // so the UI reflects the freed state. A .sleeping model isn't counted as the
@@ -1036,8 +1045,22 @@ class LlamaServer {
       _ = await api.unloadModel(id: sleepingModelId)
     }
 
+    // The server exited or is restarting, so this answer is from the old process
+    // -- applying it would show its models as loaded.
+    guard !Task.isCancelled else { return }
+
     if state == .loading {
       state = .running
+    }
+
+    // The server can take requests now, so send the load that waited for it.
+    if let id = pendingLoadId {
+      pendingLoadId = nil
+      // It doesn't know about the load yet; keep the row from flashing idle.
+      newStatuses[id] = .loading
+      Task {
+        _ = await api.loadModel(id: id)
+      }
     }
     modelStatuses = newStatuses
   }
