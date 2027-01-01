@@ -75,7 +75,7 @@ final class ActionItemView: ItemView {
     // edge -- context for the action, not part of its label.
     if let detail {
       stack.addArrangedSubview(.flexibleSpacer())
-      stack.addArrangedSubview(Theme.tertiaryLabel(detail))
+      stack.addArrangedSubview(Theme.dimmedLabel(detail))
     }
     contentView.addSubview(stack)
     stack.pinToSuperview()

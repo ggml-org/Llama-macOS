@@ -17,7 +17,7 @@ final class DisclosureRow: ItemView {
     Theme.configure(chevron, symbol: symbol, color: .tertiaryLabelColor)
     Layout.constrainToIconSize(chevron)
 
-    let label = Theme.tertiaryLabel(title)
+    let label = Theme.dimmedLabel(title)
 
     // Flush left like BrowseModelsRow / the section header -- the row is about the
     // whole list, so it shouldn't indent as if it belonged to the model above.

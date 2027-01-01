@@ -11,7 +11,7 @@ final class CatalogItemView: ItemView {
 
   private let iconView = IconView()
   private let titleLabel = Theme.primaryLabel()
-  private let subtitleLabel = Theme.tertiaryLabel()
+  private let subtitleLabel = Theme.dimmedLabel()
   private let installImageView = NSImageView()
 
   /// Subtitle: the download size, e.g. "2.5 GB". Line two is for the

@@ -24,7 +24,7 @@ final class TextItemView: ItemView {
     // Configure label and icon based on style
     switch style {
     case .back:
-      self.label = Theme.tertiaryLabel()
+      self.label = Theme.dimmedLabel()
       let icon = NSImageView()
       Theme.configure(icon, symbol: "arrow.left", color: Theme.Colors.textSecondary, pointSize: 10)
       self.iconView = icon

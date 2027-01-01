@@ -58,7 +58,7 @@ final class FooterView: ItemView {
     case .external: marker = " · ext"
     }
     let llamaText = llamaVersion.map { " · llama.cpp \($0)\(marker)" } ?? " · llama.cpp"
-    let llamaLabel = Theme.tertiaryLabel(llamaText)
+    let llamaLabel = Theme.dimmedLabel(llamaText)
     llamaLabel.translatesAutoresizingMaskIntoConstraints = false
 
     // Settings Button

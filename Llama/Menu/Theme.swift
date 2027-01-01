@@ -10,7 +10,7 @@ enum Theme {
       light: NSColor.black.withAlphaComponent(0.85),
       dark: NSColor.white.withAlphaComponent(0.85)
     )
-    // Tertiary text color -- used for less prominent text
+    // Secondary text color -- used for less prominent text
     // Switched from NSColor.tertiaryLabelColor to custom dynamic color for predictability,
     // as semantic colors can have varying transparency across contexts, leading to contrast issues
     // (e.g., quantization labels becoming invisible on highlighted backgrounds).
@@ -106,16 +106,16 @@ extension Theme {
     makeLabel(text, font: Fonts.secondary, color: Colors.textPrimary)
   }
 
-  // Creates a label with secondary font (11pt) and tertiary text color
+  // Creates a label with secondary font (11pt) and secondary text color
   // Used for less prominent metadata like model details (line 2)
-  static func tertiaryLabel(_ text: String = "") -> NSTextField {
+  static func dimmedLabel(_ text: String = "") -> NSTextField {
     makeLabel(text, font: Fonts.secondary, color: Colors.textSecondary)
   }
 
-  // Creates a multi-line word-wrapping tertiary label constrained to the menu's
+  // Creates a multi-line word-wrapping dimmed label constrained to the menu's
   // content width (used for banners, warnings, and descriptions).
   static func wrappingLabel(_ text: String = "") -> NSTextField {
-    let label = tertiaryLabel(text)
+    let label = dimmedLabel(text)
     label.cell?.wraps = true
     label.cell?.isScrollable = false
     label.usesSingleLineMode = false

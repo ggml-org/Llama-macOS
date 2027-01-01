@@ -30,7 +30,7 @@ final class BrowseModelsRow: ItemView {
 
     // Two-line text echoing a model row: primary name over a tertiary caption.
     let title = Theme.primaryLabel("Browse models")
-    let subtitle = Theme.tertiaryLabel("Full catalog on the web")
+    let subtitle = Theme.dimmedLabel("Full catalog on the web")
     let textColumn = NSStackView(views: [title, subtitle])
     textColumn.orientation = .vertical
     textColumn.alignment = .leading
