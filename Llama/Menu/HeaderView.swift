@@ -22,10 +22,10 @@ import Foundation
 /// reading, shifts no layout, and is free to be missed. It's how the menu
 /// shows that a settings change restarts the server at all.
 ///
-/// An error takes line two rather than crowding the title: that line is where
-/// the endpoint lives, so when there isn't one, the reason belongs in its
-/// place -- next to the retry that acts on it, with the room to say what
-/// happened.
+/// An error, or a stopped server, takes line two rather than crowding the
+/// title: that line is where the endpoint lives, so when there isn't one, the
+/// reason belongs in its place -- next to the link that acts on it, with the
+/// room to say what happened.
 final class HeaderView: ItemView {
 
   private unowned let server: LlamaServer
@@ -159,37 +159,35 @@ final class HeaderView: ItemView {
   }
 
   override func refresh() {
-    // A hard server error (e.g. the port is held by another app) means there's
-    // no working URL to show -- the error takes the status line, and the
-    // address row collapses to the retry, since showing an endpoint would
-    // imply the server is up.
-    if case .error(let err) = server.state {
-      let message = err.errorDescription ?? "Server error"
-      setStatus(message, dot: .systemRed, tooltip: message)
+    // Without a server there's no working URL to show -- the reason takes the
+    // status line, and the address row collapses to the link that acts on it,
+    // since showing an endpoint would imply the server is up.
+    switch server.state {
+    case .error(.blockedByService):
       // Retrying can't help while the llama service is running, so the link
       // offers what does: stopping the service. The tooltips say where it came
       // from, because it outlives the terminal it was started in.
-      let isService = blockedByService
-      let hint =
-        isService
-        ? "`llama serve` in a terminal started this service, and it keeps running after the "
-          + "terminal closes. Stopping it unloads its models and lets Llama start."
-        : nil
-      if let hint { statusLabel.toolTip = hint }
-      restartLabel.attributedStringValue = NSAttributedString(
-        string: isService ? "Stop it" : "Retry",
-        attributes: Theme.secondaryAttributes(color: .linkColor)
-      )
-      restartLabel.toolTip = hint
-      addressLabel.isHidden = true
-      copyButton.isHidden = true
-      qrButton.isHidden = true
-      showingQRCode = false
-      qrImageView.isHidden = true
-      webUiLabel.isHidden = true
-      restartLabel.isHidden = false
-      needsDisplay = true
+      showNoServer(
+        LlamaServerError.blockedByService.errorDescription ?? "Server error", dot: .systemRed,
+        action: "Stop it",
+        hint: "`llama serve` in a terminal started this service, and it keeps running after the "
+          + "terminal closes. Stopping it unloads its models and lets Llama start.")
       return
+    case .error(let err):
+      // E.g. the port is held by another app.
+      showNoServer(err.errorDescription ?? "Server error", dot: .systemRed, action: "Retry")
+      return
+    case .stopped:
+      // Grey rather than red: somebody stopped it, nothing is broken. The
+      // tooltips say how that happens, because `llama service stop` doesn't
+      // mention that it stops the app's server.
+      showNoServer(
+        "Server stopped", dot: Theme.Colors.textTertiary, action: "Start",
+        hint: "It was stopped from outside the app, for example with `llama service stop` in a "
+          + "terminal.")
+      return
+    case .idle, .loading, .running:
+      break
     }
 
     let webUi = LlamaServer.webuiComponents()
@@ -211,7 +209,7 @@ final class HeaderView: ItemView {
       setStatus(nil, dot: .systemGreen, tooltip: "Server running")
     case .idle, .loading:
       setStatus(nil, dot: Theme.Colors.textTertiary, tooltip: "Server restarting")
-    case .error:
+    case .stopped, .error:
       break  // handled above
     }
 
@@ -235,6 +233,27 @@ final class HeaderView: ItemView {
     webUiLabel.isHidden = false
     restartLabel.isHidden = true
 
+    needsDisplay = true
+  }
+
+  /// Shows line two as a message and the link that acts on it, in place of the
+  /// address and everything that needs one. `hint` is the tooltip for both, for
+  /// messages that need more explaining than fits on the line.
+  private func showNoServer(
+    _ message: String, dot color: NSColor, action: String, hint: String? = nil
+  ) {
+    setStatus(message, dot: color, tooltip: message)
+    if let hint { statusLabel.toolTip = hint }
+    restartLabel.attributedStringValue = NSAttributedString(
+      string: action, attributes: Theme.secondaryAttributes(color: .linkColor))
+    restartLabel.toolTip = hint
+    addressLabel.isHidden = true
+    copyButton.isHidden = true
+    qrButton.isHidden = true
+    showingQRCode = false
+    qrImageView.isHidden = true
+    webUiLabel.isHidden = true
+    restartLabel.isHidden = false
     needsDisplay = true
   }
 
@@ -267,8 +286,14 @@ final class HeaderView: ItemView {
   }
 
   @objc private func restartServer() {
+    // reload() leaves a stopped server stopped, and has kept models.ini current
+    // in the meantime, so starting is all that's needed.
+    if server.state == .stopped {
+      server.start()
+      return
+    }
     // reload() regenerates models.ini first, so the retry also picks up any
-    // config changes made since the crash; it runs from .error (only .idle skips).
+    // config changes made since the crash; it runs from .error.
     // In the service case the link reads "Stop it", so the click is the user's
     // ok to stop the service.
     server.reload(stoppingService: blockedByService)

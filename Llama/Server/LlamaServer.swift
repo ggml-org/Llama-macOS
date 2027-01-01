@@ -178,9 +178,17 @@ class LlamaServer {
   private var api = LlamaServerAPI()
 
   enum ServerState: Equatable {
+    /// Not started yet (e.g. the engine is still installing), or the app is
+    /// quitting.
     case idle
     case loading
     case running
+    /// Something outside the app shut the server down cleanly, usually
+    /// `llama service stop` in a terminal: the app's server is the llama service
+    /// too. Separate from `idle` so the menu can offer to start it again, and
+    /// from `error` because it was deliberate -- so the app doesn't restart it on
+    /// its own, only when the user starts it or loads a model.
+    case stopped
     case error(LlamaServerError)
   }
 
@@ -778,9 +786,12 @@ class LlamaServer {
         guard self.activeProcess == proc else { return }
 
         self.cleanUpResources()
+        // Whatever was loaded went with the process. Polling has stopped, so
+        // nothing else would clear these until the next start.
+        self.modelStatuses = [:]
 
         if proc.terminationStatus == 0 {
-          self.state = .idle
+          self.state = .stopped
         } else if self.recoverFromPresetRejection() {
           // The process died on a key from models.user.ini and we've restarted
           // without it -- a typo shouldn't leave the app with no server at all.
@@ -828,14 +839,18 @@ class LlamaServer {
   /// Reloads the server (restarts) to pick up changes in configuration (e.g. models list).
   /// `stoppingService`: see `start()`.
   func reload(stoppingService: Bool = false) {
-    // Skip reload only if server is idle (never started or intentionally stopped)
+    // Nothing to reload before the first start, or while the app is quitting.
     guard state != .idle else { return }
-    Self.logger.info("Restarting server to apply configuration changes")
 
     // Regenerate models.ini before restarting to pick up any setting changes
     // (e.g. context window size) that affect the INI content.
     ModelManager.shared.updateModelsFile()
 
+    // The user stopped the server, so a settings change shouldn't bring it back.
+    // The next start reads the file written above.
+    guard state != .stopped else { return }
+
+    Self.logger.info("Restarting server to apply configuration changes")
     start(stoppingService: stoppingService)
   }
 
@@ -847,8 +862,9 @@ class LlamaServer {
   /// the server isn't running yet (still loading, or in error) or the request
   /// fails.
   func syncModelList() {
-    // Same skip as reload(): an idle server picks up models.ini on next start.
-    guard state != .idle else { return }
+    // Same skips as reload(): an idle or stopped server picks up models.ini on
+    // its next start.
+    guard state != .idle, state != .stopped else { return }
     guard isRunning else {
       reload()
       return
