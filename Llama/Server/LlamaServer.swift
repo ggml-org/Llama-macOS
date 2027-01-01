@@ -439,7 +439,7 @@ class LlamaServer {
     // resolving can run a subprocess, and this runs on the main actor.
     guard let llamaPath = LlamaInstallManager.shared.currentPath else { return nil }
 
-    let presetsPath = UserSettings.appSupportDir.appendingPathComponent("models.ini").path
+    let presetsPath = ModelsFile.url.path
 
     var env = [
       (key: "GGML_METAL_NO_RESIDENCY", value: "1"),

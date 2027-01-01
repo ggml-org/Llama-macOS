@@ -840,7 +840,7 @@ enum HFCache {
     // Decision and embedding models don't chat -- they answer `/v1/systemone`
     // and `/v1/embeddings`. The menu hides chat actions for them, and
     // `models.ini` tags them apart and turns embeddings on (see
-    // `ModelManager.generatedModelSections`).
+    // `ModelsFile.generatedSections`).
     // An unparseable header reads as a chat model -- the behavior every model
     // had before kinds existed.
     let kind = metadata?.kind ?? .chat
