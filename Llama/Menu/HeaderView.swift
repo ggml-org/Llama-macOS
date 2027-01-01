@@ -166,7 +166,7 @@ final class HeaderView: ItemView {
     if case .error(let err) = server.state {
       let message = err.errorDescription ?? "Server error"
       setStatus(message, dot: .systemRed, tooltip: message)
-      // Retrying can't help while the llama service holds the port, so the link
+      // Retrying can't help while the llama service is running, so the link
       // offers what does: stopping the service. The tooltips say where it came
       // from, because it outlives the terminal it was started in.
       let isService = blockedByService
@@ -260,9 +260,9 @@ final class HeaderView: ItemView {
     statusDot.layer?.setBackgroundColor(statusDotColor, in: self)
   }
 
-  /// Whether the server can't start because the llama service holds its port.
+  /// Whether the server can't start because the llama service is running.
   private var blockedByService: Bool {
-    if case .error(.portInUseByService) = server.state { return true }
+    if case .error(.blockedByService) = server.state { return true }
     return false
   }
 
