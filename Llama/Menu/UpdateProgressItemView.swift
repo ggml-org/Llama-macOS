@@ -8,7 +8,7 @@ import AppKit
 /// `ActionItemView`, but its content changes with every progress tick, which
 /// that view's fixed label and detail can't.
 ///
-/// Cancel is its own row below this one (see `MenuController.addModelPage`).
+/// Cancel is its own row below this one (see `ModelPage`).
 final class UpdateProgressItemView: ItemView {
   private let model: Model
   private let modelManager: ModelManager
