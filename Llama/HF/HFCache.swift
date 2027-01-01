@@ -55,13 +55,13 @@ enum HFCache {
   /// `resolve/{branch}/`), preserving subdir structure. e.g.
   /// `https://huggingface.co/org/repo/resolve/main/Q4_K_M/model.gguf`
   /// → `"Q4_K_M/model.gguf"`.
-  /// Returns nil for URLs that don't match the HF resolve shape.
-  static func repoRelativePath(from url: URL) -> String? {
+  /// A URL that doesn't match the HF resolve shape gives its bare filename.
+  static func repoRelativePath(from url: URL) -> String {
     // ["", org, repo, "resolve", branch, ...rest]
     let components = url.pathComponents
     guard components.count >= 6,
       components[3] == "resolve"
-    else { return nil }
+    else { return url.lastPathComponent }
     return components[5...].joined(separator: "/")
   }
 

@@ -314,9 +314,7 @@ extension ModelManager {
       MemProfileCache.remove(modelId: modelId)
       removeOtherSnapshotCopies(
         of: modelId, repoDir: plan.repoDir, commit: plan.commit,
-        relativePaths: model.allDownloadUrls.map {
-          HFCache.repoRelativePath(from: $0) ?? $0.lastPathComponent
-        }
+        relativePaths: model.allDownloadUrls.map(HFCache.repoRelativePath(from:))
       ) { [weak self] in
         self?.refreshDownloadedModels()
       }

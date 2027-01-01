@@ -233,7 +233,7 @@ class ModelManager: NSObject, URLSessionDataDelegate {
     let totalUnitCount = max(
       isUpdate
         ? max(updates[modelId]?.downloadBytes ?? 0, resumedBytes)
-        : remainingBytesRequired(for: model),
+        : model.fileSize,
       1)
     let progress = Progress(totalUnitCount: totalUnitCount)
     progress.completedUnitCount = min(resumedBytes, totalUnitCount)
@@ -402,9 +402,8 @@ class ModelManager: NSObject, URLSessionDataDelegate {
     let modelId = model.id
     // `filename` is repo-relative (e.g. `Q4_K_M/model.gguf`), not just a basename,
     // so `writeBlobAndLink` places the snapshot symlink at the correct nested
-    // path. Entries whose download URL already points at a flat filename fall
-    // through to `lastPathComponent`, same value as before — no behavior change.
-    let filename = HFCache.repoRelativePath(from: url) ?? url.lastPathComponent
+    // path.
+    let filename = HFCache.repoRelativePath(from: url)
     let partialURL = HFCache.partialPath(cacheDir: cacheDir, modelId: modelId, filename: filename)
     let dir = partialURL.deletingLastPathComponent()
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -1062,39 +1061,24 @@ class ModelManager: NSObject, URLSessionDataDelegate {
     activeDownloads[modelId] = download
   }
 
+  /// The files a fresh download of `model` has to fetch, once the model is
+  /// known to fit this Mac's memory and disk. Empty when the cache already has
+  /// them all. Not for updates, which decide per file from the plan instead
+  /// (see `downloadModel`).
   private func prepareDownload(for model: Model) throws -> [URL] {
     let filesToDownload = filesRequired(for: model)
     guard !filesToDownload.isEmpty else { return [] }
 
     try validateCompatibility(for: model)
 
-    let remainingBytes = remainingBytesRequired(for: model)
-    try validateDiskSpace(for: model, remainingBytes: remainingBytes)
+    try validateDiskSpace(for: model, remainingBytes: model.fileSize)
 
     return filesToDownload
   }
 
-  /// Determines which files need downloading for the given model.
+  /// The model's files that no snapshot of its repo has yet.
   private func filesRequired(for model: Model) -> [URL] {
-    if resolvedPaths[model.id] != nil { return [] }
-
-    var files: [URL] = []
-    if !hfFileExists(model: model, url: model.downloadUrl) {
-      files.append(model.downloadUrl)
-    }
-    if let additional = model.additionalParts {
-      for url in additional where !hfFileExists(model: model, url: url) {
-        files.append(url)
-      }
-    }
-    if let mmprojUrl = model.mmprojUrl, !hfFileExists(model: model, url: mmprojUrl) {
-      files.append(mmprojUrl)
-    }
-    if let draftUrl = model.draftUrl, !hfFileExists(model: model, url: draftUrl) {
-      files.append(draftUrl)
-    }
-
-    return files
+    model.allDownloadUrls.filter { !hfFileExists(model: model, url: $0) }
   }
 
   /// Links the files `filesRequired` skipped into this download's snapshot.
@@ -1115,7 +1099,7 @@ class ModelManager: NSObject, URLSessionDataDelegate {
   {
     var unlinked: [URL] = []
     for url in model.allDownloadUrls where !downloading.contains(url) {
-      let filename = HFCache.repoRelativePath(from: url) ?? url.lastPathComponent
+      let filename = HFCache.repoRelativePath(from: url)
       if let blobHash = plan.blobHashes[url] {
         do {
           if try HFCache.linkCachedBlob(
@@ -1136,7 +1120,7 @@ class ModelManager: NSObject, URLSessionDataDelegate {
   /// Checks if a file exists in the HF cache for a given model and remote URL.
   private func hfFileExists(model: Model, url: URL) -> Bool {
     guard let repoDir = model.hfRepoDir else { return false }
-    let filename = HFCache.repoRelativePath(from: url) ?? url.lastPathComponent
+    let filename = HFCache.repoRelativePath(from: url)
     return HFCache.snapshotFileExists(
       cacheDir: UserSettings.hfCacheDirectory, repoDir: repoDir, filename: filename)
   }
@@ -1148,14 +1132,6 @@ class ModelManager: NSObject, URLSessionDataDelegate {
         ?? "Not compatible with this Mac's memory"
       throw DownloadError.notCompatible(reason: reason)
     }
-  }
-
-  private func remainingBytesRequired(for model: Model) -> Int64 {
-    let paths = resolvedPaths[model.id]?.allPaths ?? []
-    let existingBytes: Int64 = paths.reduce(0) { sum, path in
-      sum + FileManager.default.fileSize(atPath: path)
-    }
-    return max(model.fileSize - existingBytes, 0)
   }
 
   private func validateDiskSpace(for model: Model, remainingBytes: Int64) throws {
