@@ -758,8 +758,8 @@ enum HFCache {
 
     // Derive the quant tag. This is load-bearing for identity: the deeplink
     // resolver builds `{org}/{repo}:{TAG}` through the same function, and
-    // `updateDownloadedModels` cleans up pending rows by id match — a
-    // diverging derivation here means pending entries never get reaped.
+    // `ModelManager` matches a download to its installed model by that id — a
+    // diverging derivation here means a finished download's row never goes away.
     let quant = GGUFQuant.tag(forPath: filename)
 
     // Locate the vision projector (`mmproj*.gguf`) sidecar, if the repo ships

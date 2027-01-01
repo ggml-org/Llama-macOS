@@ -148,7 +148,7 @@ enum UserModelOverrides {
   /// The most recently parsed override file.
   ///
   /// Kept so UI can ask "is this key overridden?" without re-reading the file
-  /// per model on every menu open. Refreshed by `load()`, which runs on each
+  /// per model on every menu open. Refreshed by `reload()`, which runs on each
   /// `models.ini` regeneration -- so it tracks the same content the server was
   /// last handed, which is exactly what the UI should be reporting.
   private(set) static var current: [Section] = []

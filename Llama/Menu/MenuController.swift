@@ -897,9 +897,8 @@ final class MenuController: NSObject, NSMenuDelegate {
     SettingsWindowController.shared.showSettings(tab: tab)
   }
 
-  // MARK: - Folder Warning
+  // MARK: - Warnings
 
-  /// Adds a warning when the custom models folder is unavailable (e.g., external drive unplugged)
   /// Standing notice that `models.user.ini` is being ignored, naming the option
   /// to fix. Clicking reveals the file, since fixing it means editing it.
   private func addOverridesIgnoredWarning(to menu: NSMenu, option: String) {
@@ -914,6 +913,7 @@ final class MenuController: NSObject, NSMenuDelegate {
     menu.addItem(NSMenuItem.viewItem(with: SeparatorView()))
   }
 
+  /// Adds a warning when the custom models folder is unavailable (e.g., external drive unplugged)
   private func addFolderWarning(to menu: NSMenu) {
     let warningView = TextItemView(
       text: "Model directory not available. Check Settings.",

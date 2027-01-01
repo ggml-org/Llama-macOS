@@ -203,8 +203,6 @@ final class HeaderView: ItemView {
     api.path = ""
     currentUrl = api.url
 
-    // Off-loopback: the address is now one another device can reach, which is
-    // what makes the code worth offering.
     // Line two carries the endpoint, so it says nothing of its own here; the
     // dot has the state. Grey covers starting and restarting alike -- both are
     // moments on the way to running, and the address stays valid through them.
@@ -220,7 +218,8 @@ final class HeaderView: ItemView {
     addressLabel.isHidden = false
     addressLabel.stringValue = "\(host):\(LlamaServer.port)"
     copyButton.isHidden = false
-    // A QR code for `localhost` would point the phone at itself.
+    // Offered only off loopback, where another device can reach the address --
+    // a code for `localhost` would point the phone at itself.
     qrButton.isHidden = host == "localhost"
     // Collapse along with the button: an address that stopped being scannable
     // shouldn't leave a stale code open underneath it.

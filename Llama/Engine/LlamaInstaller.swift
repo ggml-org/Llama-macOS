@@ -36,9 +36,10 @@ enum LlamaInstaller {
   }
   private static var unzstdPath: String { installDir + "/unzstd" }
 
-  /// Where a background update is staged. The live path never changes under a
-  /// running server; a staged binary is promoted (renamed over `llamaPath`) at
-  /// the next app launch, before the server starts.
+  /// Where a background update is staged, until it's promoted (renamed over
+  /// `llamaPath`): right away if no model is loaded, else at the next app
+  /// launch, before the server starts (see
+  /// `LlamaInstallManager.stageTargetVersion`).
   private static var stagedPath: String { LlamaBinaries.managedPath + ".staged" }
 
   /// The on-PATH symlink the app creates so `llama` works in a terminal.
@@ -71,9 +72,9 @@ enum LlamaInstaller {
 
   /// Installs (or replaces) the app-managed `llama` binary at `version`.
   /// With `staged: true` the binary lands at `stagedPath` instead of the live
-  /// path, to be promoted at the next launch -- used for background updates so
-  /// the binary a running server spawns model instances from never changes
-  /// underneath it.
+  /// path, for `promoteStaged` to move there later -- used for background
+  /// updates, so the binary a running server spawns model instances from
+  /// doesn't change while a model is loaded.
   static func install(version: String, staged: Bool = false) async throws {
     logger.info("Installing llama \(version, privacy: .public)\(staged ? " (staged)" : "")")
 
@@ -92,8 +93,8 @@ enum LlamaInstaller {
   }
 
   /// Promotes a staged binary into the live path if it matches `target`, else
-  /// discards it (the pin moved on since it was staged). Call at launch, before
-  /// the server starts. Runs a `version` subprocess, so call off the main
+  /// discards it (the pin moved on since it was staged). Call before the server
+  /// starts, or restart the server afterwards. Runs a `version` subprocess, so call off the main
   /// thread. Returns true if the staged binary was promoted.
   @discardableResult
   static func promoteStaged(target: LlamaVersion) -> Bool {

@@ -8,9 +8,10 @@ import os.log
 ///     the menu bar icon to see progress. No auto-popup — browser already
 ///     showed a "Open in Llama?" prompt, so no extra confirmation here
 ///     either.
-///   - No cross-launch persistence: if the app dies mid-download, the
-///     `.partial` bytes stay on disk. Re-clicking the same deeplink resolves
-///     to the same URLs and `openPartialWriter` resumes from those bytes.
+///   - Nothing to persist here: if the app dies mid-download, `ModelManager`
+///     brings the download back as a paused row at the next launch (see
+///     `persistPlaceholder`). Re-clicking the same deeplink resumes it too --
+///     it resolves to the same URLs, so the `.partial` bytes still match.
 @MainActor
 final class DeeplinkHandler {
   static let shared = DeeplinkHandler()

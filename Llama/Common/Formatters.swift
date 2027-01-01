@@ -77,11 +77,6 @@ enum Format {
     case rounded
   }
 
-  /// Renders a metadata label (params, quant) as a small chip attached
-  /// inline after the model name — outlined squared box or filled round
-  /// pill per `ChipStyle`. Drawn via an NSImage drawing handler, which runs
-  /// at draw time, so the dynamic theme colors resolve against the current
-  /// light/dark appearance.
   /// How much larger the caller's name font is than the 13pt list baseline.
   /// Metadata badges (chips, tags) multiply their tuned-for-13pt sizes by this
   /// so they stay proportional when a caller renders the name larger — e.g. the
@@ -90,6 +85,11 @@ enum Format {
     font.pointSize / Theme.Fonts.primary.pointSize
   }
 
+  /// Renders a metadata label (params, quant) as a small chip attached
+  /// inline after the model name — outlined squared box or filled round
+  /// pill per `ChipStyle`. Drawn via an NSImage drawing handler, which runs
+  /// at draw time, so the dynamic theme colors resolve against the current
+  /// light/dark appearance.
   private static func chip(
     _ text: String, style: ChipStyle, nameFont: NSFont
   ) -> NSAttributedString {
