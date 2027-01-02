@@ -161,6 +161,7 @@ class LlamaServer {
     return components.url
   }
 
+  private var inputPipe: Pipe?
   private var outputPipe: Pipe?
   private var errorPipe: Pipe?
   private var activeProcess: Process?
@@ -777,8 +778,15 @@ class LlamaServer {
     api = LlamaServerAPI(
       arguments: spec.arguments, environment: environment, workingDirectory: workingDirectory)
 
-    process.standardOutput = Pipe()
-    process.standardError = Pipe()
+    // Keep a pipe attached to stdin: when launched from Finder, LaunchServices
+    // connects stdin to /dev/null, which makes `llama serve` see immediate EOF
+    // and shut down.
+    let inputPipe = Pipe()
+    let outputPipe = Pipe()
+    let errorPipe = Pipe()
+    process.standardInput = inputPipe
+    process.standardOutput = outputPipe
+    process.standardError = errorPipe
 
     // Set up termination handler for proper state management
     process.terminationHandler = { [weak self] proc in
@@ -812,9 +820,19 @@ class LlamaServer {
 
     do {
       try process.run()
+      // Child holds the read end now; close our copy and retain the pipe so its
+      // write end stays open until teardown.
+      try? inputPipe.fileHandleForReading.close()
+      self.inputPipe = inputPipe
       self.activeProcess = process
       attachOutputHandlers(for: process)
     } catch {
+      try? inputPipe.fileHandleForReading.close()
+      try? inputPipe.fileHandleForWriting.close()
+      try? outputPipe.fileHandleForReading.close()
+      try? outputPipe.fileHandleForWriting.close()
+      try? errorPipe.fileHandleForReading.close()
+      try? errorPipe.fileHandleForWriting.close()
       let errorMessage = "Process launch failed: \(error.localizedDescription)"
       Self.logger.error("Failed to launch process: \(error)")
       self.state = .error(.launchFailed(errorMessage))
@@ -1010,6 +1028,8 @@ class LlamaServer {
   }
 
   private func cleanUpPipes() {
+    try? inputPipe?.fileHandleForWriting.close()
+    inputPipe = nil
     outputPipe?.fileHandleForReading.readabilityHandler = nil
     errorPipe?.fileHandleForReading.readabilityHandler = nil
     try? outputPipe?.fileHandleForReading.close()
